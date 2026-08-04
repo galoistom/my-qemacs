@@ -593,7 +593,7 @@ static const char * const emacs_bindings[] = {
     "M-[", "scroll-left", NULL,
     "M-]", "scroll-right", NULL,
     "M-j", "indent-new-comment-line", NULL,
-    "M-k", "kill-sentence", NULL,
+    "C-c d", "kill-sentence", NULL,
     "M-q", "fill-paragraph", NULL,
     "M-{", "backward-paragraph", NULL,
     "M-}", "forward-paragraph", NULL,
@@ -2438,6 +2438,19 @@ void do_maybe_set_mark(EditState *s)
 void do_mark_whole_buffer(EditState *s)
 {
     do_mark_region(s, s->b->total_size, 0);
+}
+
+void do_mark_word(EditState *s)
+{
+    int anchor = s->offset;
+
+    if (s->region_style && s->b->mark != s->offset)
+        s->offset = s->b->mark;
+
+    if (s->mode->move_word_left_right)
+        s->mode->move_word_left_right(s, 1);
+
+    do_mark_region(s, s->offset, anchor);
 }
 
 /* base buffer may be null */
@@ -5881,7 +5894,6 @@ static void cmd_save_buffer_key(QEmacsState *qs, void *opaque, int ch)
         break;
     case 'q':
     case KEY_RET:
-    case KEY_LF:
         es->ss->state = SBS_NOSAVE;
         es->ss->modified = 1;
         break;
@@ -11736,10 +11748,10 @@ static const CmdDef basic_commands[] = {
           "Insert a newline and leave point before it",
           do_open_line, ES, "*")
 
-    CMD2( "overwrite-mode", "insert, C-c o",
+    CMD2( "overwrite-mode", "insert, C-j o",
           "Toggle between overwrite mode and insert mode",
           do_overwrite_mode, ESi, "P")
-    CMD3( "insert-mode", "C-c i",
+    CMD3( "insert-mode", "C-j i",
           "Select insert mode",
           do_overwrite_mode, ESi, "v", 0)
 
@@ -11823,10 +11835,13 @@ static const CmdDef basic_commands[] = {
     CMD0( "set-mark-command", "C-@",
           "Set the buffer mark",
           do_set_mark)
+    CMD0( "mark-word", "M-e",
+          "Mark the word after point",
+          do_mark_word)
     CMD0( "exchange-point-and-mark", "C-x C-x",
           "Exchange point and the buffer mark",
           do_exchange_point_and_mark)
-    CMD0( "mark-whole-buffer", "C-x h",
+    CMD0( "mark-whole-buffer", "C-j h",
           "Set the mark at the beginning and point at the end of the buffer",
           do_mark_whole_buffer)
     CMD0( "append-next-kill", "M-C-w",
@@ -11835,16 +11850,16 @@ static const CmdDef basic_commands[] = {
     CMD2( "kill-line", "C-k",
           "Kill to the end of line",
           do_kill_line, ESi, "P")
-    CMD2( "kill-whole-line", "M-k", // should be C-S-Backspace
+    CMD2( "kill-whole-line", "C-j D", // should be C-S-Backspace
           "Kill the line at point",
           do_kill_whole_line, ESi, "p")
     CMD2( "kill-beginning-of-line", "",
           "Kill to the beginning of the line",
           do_kill_beginning_of_line, ESi, "P")
-    CMD2( "backward-kill-word", "M-DEL, M-C-h",
+    CMD2( "backward-kill-word", "M-DEL, M-C-h, C-c C-d",
           "Kill to the beginning of the word at or before point",
           do_kill_word, ESi, "q")
-    CMD2( "kill-word", "M-d",
+    CMD2( "kill-word", "M-d, C-c d",
           "Kill to the end of the word at or after point",
           do_kill_word, ESi, "p")
     /* XXX: should take region as argument, implicit from keyboard */
@@ -11863,7 +11878,7 @@ static const CmdDef basic_commands[] = {
 
     /*---------------- Buffer and file handling ----------------*/
 
-    CMD3( "find-file", "C-x C-f",
+    CMD3( "find-file", "C-j C-f",
           "Load a file into a new buffer and/or display it in the current window",
           do_find_file, ESsi,
           "#" "s{Find file: }[file]|file|"
@@ -11873,7 +11888,7 @@ static const CmdDef basic_commands[] = {
           do_find_file_other_window, ESsi,
           "#" "s{Find file: }[file]|file|"
           "v", 0) /* u? */
-    CMD3( "find-alternate-file", "C-x C-v",
+    CMD3( "find-alternate-file", "C-j C-v",
           "Load a new file into the current buffer and/or display it in the current window",
           do_find_alternate_file, ESsi,
           "#" "s{Find alternate file: }[file]|file|"
@@ -11883,35 +11898,35 @@ static const CmdDef basic_commands[] = {
           do_find_file_noselect, ESsi,
           "#" "s{Find file: }[file]|file|"
           "v", 0) /* u? */
-    CMD2( "insert-file", "C-x i",
+    CMD2( "insert-file", "C-j i",
           "Insert the contents of a file at point",
           do_insert_file, ESs, "*"
           "#" "s{Insert file: }[file]|file|") /* u? */
-    CMD0( "save-buffer", "C-x C-s",
+    CMD0( "save-buffer", "C-j C-s",
           "Save the buffer contents to the associated file if modified",
           do_save_buffer) /* u? */
-    CMD2( "write-file", "C-x C-w",
+    CMD2( "write-file", "C-j C-w",
           "Write the buffer contents to a specified file and associate it to the buffer",
           do_write_file, ESs,
           "s{Write file: }[file]|file|") /* u? */
     /* XXX: should take region as argument, implicit from keyboard */
-    CMD2( "write-region", "C-x w",
+    CMD2( "write-region", "C-j w",
           "Write the contents of the current region to a specified file",
           do_write_region, ESs,
           "s{Write region to file: }[file]|file|") /* u? */
-    CMD2( "switch-to-buffer", "C-x b",
+    CMD2( "switch-to-buffer", "C-j b",
           "Change the buffer attached to the current window",
           do_switch_to_buffer, ESs,
           "#" "s{Switch to buffer: }[buffer]|buffer|")
-    CMD3( "kill-buffer", "C-x k",
+    CMD3( "kill-buffer", "C-j k, C-c w d",
           "Remove a named buffer",
           do_kill_buffer, ESsi,
           "s{Kill buffer: }[buffer]|buffer|"
           "v", 0)
-    CMD2( "next-buffer", "C-x C-right",
+    CMD2( "next-buffer", "C-j C-right",
           "Switch to the next buffer",
           do_buffer_navigation, ESi, "#" "p")
-    CMD2( "previous-buffer", "C-x C-left",
+    CMD2( "previous-buffer", "C-j C-left",
           "Switch to the previous buffer",
           do_buffer_navigation, ESi, "#" "q")
     CMD0( "toggle-read-only", "C-x C-q, C-c %",
@@ -11941,10 +11956,10 @@ static const CmdDef basic_commands[] = {
     CMD3( "capitalize-region", "M-C-c",
           "Apply capital case to all words in the region",
           do_changecase_region, ESi, "*" "v", 2)
-    CMD3( "downcase-region", "C-x C-l",
+    CMD3( "downcase-region", "C-j C-l",
           "Downcase all words in the region",
           do_changecase_region, ESi, "*" "v", -1)
-    CMD3( "upcase-region", "C-x C-u",
+    CMD3( "upcase-region", "C-j C-u",
           "Upcase all words in the region",
           do_changecase_region, ESi, "*" "v", 1)
 
@@ -12023,16 +12038,16 @@ static const CmdDef basic_commands[] = {
           do_macro_set_format, ESs,
           "s{Format: }|macroformat|")
 
-    CMD0( "start-multi-cursor", "C-x <",
+    CMD0( "start-multi-cursor", "C-c <",
           "Start recording a multi-line cursor",
           do_start_multi_cursor)
-    CMD0( "end-multi-cursor", "C-x >",
+    CMD0( "end-multi-cursor", "C-c >",
           "End recording a multi-line cursor",
           do_end_multi_cursor)
-    CMD0( "add-multi-cursor", "C-x #",
+    CMD0( "add-multi-cursor", "M-C-n",
           "Add point to the current multi-line cursor",
           do_add_multi_cursor)
-    CMD0( "activate-multi-cursor", "C-x \\",
+    CMD0( "activate-multi-cursor", "C-c C-e",
           "Activate multi-line cursor editing (stop with C-g)",
           do_activate_multi_cursor)
 #endif
@@ -12053,16 +12068,16 @@ static const CmdDef basic_commands[] = {
     /*---------------- Window handling ----------------*/
 
     /* should merge these functions */
-    CMD2( "other-window", "C-x o",
+    CMD2( "other-window", "C-j o",
           "Move the focus to another window",
           do_other_window, ESi, "#" "p")
-    CMD2( "next-window", "C-x n",
+    CMD2( "next-window", "C-j n",
           "Move the focus to the next window",
           do_other_window, ESi, "#" "p")
-    CMD2( "previous-window", "C-x p",
+    CMD2( "previous-window", "C-j p",
           "Move the focus to the previous window",
           do_other_window, ESi, "#" "q")
-    CMD2( "window-swap-states", "C-x /",
+    CMD2( "window-swap-states", "C-j /",
           "Swap the states of the current and next windows",
           do_window_swap_states, ES, "#")
 #ifndef CONFIG_TINY
@@ -12091,10 +12106,10 @@ static const CmdDef basic_commands[] = {
           "Enter preview mode: cursor movement keys cause window scrolling",
           do_preview_mode, 1)
 #endif
-    CMD1( "delete-window", "C-x 0, CLOSE",
+    CMD1( "delete-window", "C-j 0, CLOSE, C-c w x",
           "Delete the current window",
           do_delete_window, 0)
-    CMD3( "delete-other-windows", "C-x 1",
+    CMD3( "delete-other-windows", "C-j 1, C-c w f",
           "Delete all other windows",
           do_delete_other_windows, ESi, "#" "v", 0)
     // XXX: should be flagged as non interactive
@@ -12107,10 +12122,10 @@ static const CmdDef basic_commands[] = {
     CMD0( "delete-hidden-windows", "",
           "Delete the hidden windows",
           do_delete_hidden_windows)
-    CMD3( "split-window-vertically", "",
+    CMD3( "split-window-vertically", "C-j 2, C-c w s",
           "Split the current window vertically",
           do_split_window, ESii, "#" "P" "v", SW_STACKED)
-    CMD3( "split-window-horizontally", "",
+    CMD3( "split-window-horizontally", "C-j 3, C-c w v",
           "Split the current window side by side",
           do_split_window, ESii, "#" "P" "v", SW_SIDE_BY_SIDE)
     CMD3( "split-window-above", "",
@@ -12125,10 +12140,10 @@ static const CmdDef basic_commands[] = {
     CMD3( "split-window-right", "C-x 3",
           "Split a new window to the right of the current window",
           do_split_window, ESii, "#" "P" "v", SW_SIDE_BY_SIDE | SW_RIGHT)
-    CMD2( "toggle-full-screen", "C-c f",
+    CMD2( "toggle-full-screen", "C-j f",
           "Toggle full screen display (on graphics displays)",
           do_toggle_full_screen, ES, "#")
-    CMD0( "toggle-mode-line", "C-c m",
+    CMD0( "toggle-mode-line", "C-j m",
           "Toggle mode-line display",
           do_toggle_mode_line)
 #ifdef CONFIG_SESSION
@@ -12224,23 +12239,23 @@ static const CmdDef basic_commands[] = {
     CMD2( "suspend-qemacs", "", //"C-z",
           "Suspend Quick Emacs",
           do_suspend_qemacs, ESi, "P")
-    CMD2( "exit-qemacs", "C-x C-c, EXIT",
+    CMD2( "exit-qemacs", "C-x C-c, EXIT, C-j C-c",
           "Exit Quick Emacs",
           do_exit_qemacs, ESi, "P")
     CMD0( "refresh", "C-l",
           "Refresh the display, center the window contents at point",
           do_refresh_complete)
-    CMD2( "repeat", "C-x z",
+    CMD2( "repeat", "C-j z",
           "Repeat last command with same prefix argument",
           do_repeat, ESi, "p")
     CMD0( "undo", "C-x u, C-_, C-/, f9",
           "Undo the last change",
           do_undo)
-    CMD0( "redo", "C-x r, C-x C-_, C-x C-/, f10",
+    CMD0( "redo", "C-j r, C-x C-_, C-x C-/, f10",
           "Redo the last change undone",
           do_redo)
 
-    CMD3( "goto-line", "M-g g, M-g M-g, C-x g",
+    CMD3( "goto-line", "M-g g, M-g M-g, C-c g",
           "Go to a line number",
           do_goto, ESsi,
           "s{Goto line: }"
@@ -12250,10 +12265,10 @@ static const CmdDef basic_commands[] = {
           do_goto, ESsi,
           "s{Goto char: }"
           "v", 'c')
-    CMD0( "count-lines", "C-x l",
+    CMD0( "count-lines", "C-j l",
           "Count the lines in the current buffer and region",
           do_count_lines)
-    CMD0( "what-cursor-position", "C-x =",
+    CMD0( "what-cursor-position", "C-j =",
           "Show the current point and mark positions",
           do_what_cursor_position)
 
@@ -12276,7 +12291,7 @@ static const CmdDef basic_commands[] = {
     CMD0( "toggle-truncate-lines", "C-x RET t, C-c t",
           "Toggle displaying long lines on multiple screen rows",
           do_toggle_truncate_lines)
-    CMD0( "word-wrap", "C-x RET w, C-c w",
+    CMD0( "word-wrap", "C-x RET w",
           "Toggle wrapping on a character or word basis",
           do_word_wrap)
     CMD1( "toggle-control-h", "",

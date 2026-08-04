@@ -1956,7 +1956,7 @@ static const CmdDef dired_commands[] = {
 };
 
 static const CmdDef dired_global_commands[] = {
-    CMD2( "dired", "C-x C-d",
+    CMD2( "dired", "C-j d",
           "Display the directory window and start dired mode",
           do_dired, ESi, "#" "P")
 };
@@ -2154,7 +2154,7 @@ static int filelist_mode_init(EditState *s, EditBuffer *b, int flags)
 }
 
 static const CmdDef filelist_commands[] = {
-    CMD3( "filelist-select", "RET, LF, right",
+    CMD3( "filelist-select", "RET, right",
           "Select the current entry",
           do_other_window, ESi, "#" "p", 1)
     CMD3( "filelist-tab", "TAB",

@@ -1855,7 +1855,7 @@ int ustr_match_keyword(const char32_t *str, const char *keyword, int *lenp) {
 
 /* should move to a separate module */
 static unsigned short const keycodes[] = {
-    KEY_SPC, KEY_DEL, KEY_RET, KEY_LF, KEY_ESC, KEY_TAB,
+    KEY_SPC, KEY_DEL, KEY_RET, KEY_ESC, KEY_TAB,
     KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN,
     KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN,
     KEY_PAGEUP, KEY_PAGEDOWN, KEY_INSERT, KEY_DELETE,
@@ -1868,7 +1868,7 @@ static unsigned short const keycodes[] = {
 };
 
 static const char * const keystr[countof(keycodes)] = {
-    "SPC", "DEL", "RET", "LF", "ESC", "TAB",
+    "SPC", "DEL", "RET", "ESC", "TAB",
     "left", "right", "up", "down",
     "home", "end", "pageup", "pagedown",
     "prior", "next", "insert", "delete",

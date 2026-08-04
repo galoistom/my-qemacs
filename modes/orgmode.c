@@ -689,39 +689,39 @@ static const CmdDef org_commands[] = {
     CMD0( "outline-next-visible-heading", "C-c C-n",
           "",
           do_outline_next_vsible_heading)
-    CMD0( "outline-previous-visible-heading", "C-c C-p",
+    CMD0( "outline-previous-visible-heading", "C-x C-p",
           "",
           do_outline_previous_vsible_heading)
-    CMD0( "outline-up-heading", "C-c C-u",
+    CMD0( "outline-up-heading", "C-x C-u",
           "",
           do_outline_up_heading)
-    CMD0( "org-backward-same-level", "C-c C-b",
+    CMD0( "org-backward-same-level", "C-x C-b",
           "",
           do_org_backward_same_level)
-    CMD0( "org-forward-same-level", "C-c C-f",
+    CMD0( "org-forward-same-level", "C-x C-f",
           "",
           do_org_forward_same_level)
-    CMD2( "org-goto", "C-c C-j",
+    CMD2( "org-goto", "C-x C-j",
           "",
           do_org_goto, ESs,
           "s{select location to jump to: }[orgjump]|orgjump|")
     CMD3( "org-mark-element", "M-h",
           "",
           do_org_mark_element, ESi, "v", 0)
-    CMD3( "org-mark-subtree", "C-c @",
+    CMD3( "org-mark-subtree", "C-x @",
           "",
           do_org_mark_element, ESi, "v", 1)
     /* Editing */
-    CMD2( "org-todo", "C-c C-t",
+    CMD2( "org-todo", "C-x C-t",
           "",
           do_org_todo, ES, "*")
     CMD3( "org-insert-heading", "", /* indirect through M-RET */
           "",
           do_org_insert_heading, ESi, "*" "v", 0)
-    CMD3( "org-insert-todo-heading", "", /* actually M-S-RET and C-c C-x M */
+    CMD3( "org-insert-todo-heading", "", /* actually M-S-RET and C-x C-x M */
           "",
           do_org_insert_heading, ESi, "*" "v", 1)
-    CMD3( "org-insert-heading-respect-content", "C-j, C-RET", /* actually C-RET */
+    CMD3( "org-insert-heading-respect-content", "C-RET", /* actually C-RET */
           "",
           do_org_insert_heading, ESi, "*" "v", 2)
     CMD3( "org-insert-todo-heading-respect-content", "", /* actually C-S-RET */
@@ -733,10 +733,10 @@ static const CmdDef org_commands[] = {
     CMD3( "org-do-promote", "",
           "",
           do_org_promote, ESi, "*" "v", +1)
-    CMD3( "org-demote-subtree", "C-x >", /* actually M-S-right | C-c C-x R */
+    CMD3( "org-demote-subtree", "C-x >", /* actually M-S-right | C-x C-x R */
           "",
           do_org_promote_subtree, ESi, "*" "v", -1)
-    CMD3( "org-promote-subtree", "C-x <", /* actually M-S-left | C-c C-x L */
+    CMD3( "org-promote-subtree", "C-x <", /* actually M-S-left | C-x C-x L */
           "",
           do_org_promote_subtree, ESi, "*" "v", +1)
     CMD3( "org-move-subtree-down", "",
@@ -745,19 +745,19 @@ static const CmdDef org_commands[] = {
     CMD3( "org-move-subtree-up", "",
           "",
           do_org_move_subtree, ESi, "*" "v", -1)
-    CMD2( "org-meta-return", "M-RET", /* Actually M-RET | C-c C-x m */
+    CMD2( "org-meta-return", "M-RET", /* Actually M-RET | C-x C-x m */
           "",
           do_org_meta_return, ES, "*")
-    CMD0( "org-metaleft", "ESC left", /* actually M-left | C-c C-x l */
+    CMD0( "org-metaleft", "ESC left", /* actually M-left | C-x C-x l */
           "",
           do_org_metaleft)
-    CMD0( "org-metaright", "ESC right", /* actually M-right | C-c C-x r */
+    CMD0( "org-metaright", "ESC right", /* actually M-right | C-x C-x r */
           "",
           do_org_metaright)
-    CMD0( "org-metadown", "ESC down", /* actually M-down | C-c C-x d */
+    CMD0( "org-metadown", "ESC down", /* actually M-down | C-x C-x d */
           "",
           do_org_metadown)
-    CMD0( "org-metaup", "ESC up", /* actually M-up | C-c C-x u */
+    CMD0( "org-metaup", "ESC up", /* actually M-up | C-x C-x u */
           "",
           do_org_metaup)
 };

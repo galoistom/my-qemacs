@@ -783,7 +783,6 @@ int is_shift_key(int key);
 
 #define KEY_BS          KEY_CTRL('h')   // kbs
 #define KEY_TAB         KEY_CTRL('i')
-#define KEY_LF          KEY_CTRL('j')
 #define KEY_RET         KEY_CTRL('m')
 #define KEY_ESC         KEY_CTRL('[')
 #define KEY_SPC         0x0020

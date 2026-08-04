@@ -4555,7 +4555,7 @@ static const CmdDef shell_commands[] = {
           "Toggle between shell input and buffer navigation",
           do_shell_toggle_input)
     /* XXX: should have shell-execute-line on M-RET */
-    CMD2( "shell-enter", "RET, LF",
+    CMD2( "shell-enter", "RET",
           "Shell buffer RET key",
           do_shell_newline, ES, "*")
     /* CG: should send s->kbs */
@@ -4623,7 +4623,7 @@ static const CmdDef shell_commands[] = {
 
 /* shell global commands */
 static const CmdDef shell_global_commands[] = {
-    CMD2( "shell", "C-x RET RET, C-x LF LF",
+    CMD2( "shell", "C-x RET RET, C-c LF LF, C-c t",
           "Start a shell buffer or move to the last shell buffer used",
           do_shell, ESi, "#" "p")
     CMD2( "shell-command", "M-!",
@@ -4638,11 +4638,11 @@ static const CmdDef shell_global_commands[] = {
           "Start a shell buffer with a new remote shell connection",
           do_ssh, ESs,
           "#" "s{Open connection to (host or user@host: }|ssh|")
-    CMD2( "compile", "C-x C-e",
+    CMD2( "compile", "C-c C-e",
           "Run a compiler command and display a new buffer with its collected output",
           do_compile, ESs,
           "#" "s{Compile command: }[shellcmd]|compile|")
-    CMD2( "make", "C-x m",
+    CMD2( "make", "C-c m",
           "Run make and display a new buffer with its collected output",
           do_compile, ESs,
           "#" "@{make}")
