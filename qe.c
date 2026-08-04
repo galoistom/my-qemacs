@@ -12122,7 +12122,7 @@ static const CmdDef basic_commands[] = {
     CMD0( "delete-hidden-windows", "",
           "Delete the hidden windows",
           do_delete_hidden_windows)
-    CMD3( "split-window-vertically", "C-j 2, C-c w s",
+    CMD3( "split-window-vertically", "C-j 2, C-c w t",
           "Split the current window vertically",
           do_split_window, ESii, "#" "P" "v", SW_STACKED)
     CMD3( "split-window-horizontally", "C-j 3, C-c w v",

@@ -1277,11 +1277,7 @@ typedef struct TextFragment {
 #endif
 } TextFragment;
 
-#ifdef CONFIG_TINY
-#define MAX_UNICODE_DISPLAY  0xFFFF
-#else
 #define MAX_UNICODE_DISPLAY  0x10FFFF
-#endif
 
 #define MAX_WORD_SIZE  128
 #define NO_CURSOR      0x7fffffff

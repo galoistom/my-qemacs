@@ -3945,7 +3945,7 @@ static const CmdDef extra_commands[] = {
     CMD2( "backward-sentence", "M-a",
           "Move backward to start of sentence",
           do_forward_sentence, ESi, "q")
-    CMD2( "forward-sentence", "M-e",
+    CMD2( "forward-sentence", "",
           "Move forward to next end of sentence.  With argument, repeat",
           do_forward_sentence, ESi, "p")
     CMD2( "kill-sentence", "M-k",

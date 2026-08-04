@@ -1766,6 +1766,12 @@ static void tty_dpy_flush(QEditScreen *s)
                 if (bgcolor != (int)TTY_CHAR_GET_BG(cc)) {
                     int lastbg = bgcolor;
                     bgcolor = TTY_CHAR_GET_BG(cc);
+#ifdef QE_TERM_TRANSPARENT
+                    if (bgcolor == QE_TERM_TRANSPARENT) {
+                        TTY_FPUTS("\033[49m", s->STDOUT);
+                        bgcolor = -1;
+                    } else
+#endif
 #if TTY_STYLE_BITS == 32
                     if (ts->term_bg_colors_count > 256 && bgcolor >= 256) {
                         /* XXX: should special case dynamic palette */

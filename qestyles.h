@@ -73,14 +73,14 @@
               QERGB(0xf8, 0xf8, 0xf2), QERGB(0xff, 0x55, 0x55), 0, 0)
 
     /* shell windows */
-    STYLE_DEF(QE_STYLE_SHELL, "shell", /* grey */
-              QERGB(0xbb, 0xbb, 0xbb), COLOR_TRANSPARENT, 0, 0)
+    STYLE_DEF(QE_STYLE_SHELL, "shell", /* foreground */
+              QERGB(0xf8, 0xf8, 0xf2), COLOR_TRANSPARENT, 0, 0)
 
     /* diff/patch styles */
-    STYLE_DEF(QE_STYLE_DIFF_HEAD, "diff-head", /* bold bright white */
-              QERGB(0xff, 0xff, 0xff), COLOR_TRANSPARENT, QE_FONT_STYLE_BOLD, 0)
-    STYLE_DEF(QE_STYLE_DIFF_MARK, "diff-mark", /* bold grey88 on blue */
-              QERGB(0xc0, 0xc0, 0xc0), QERGB(0x00, 0x00, 0x40), QE_FONT_STYLE_BOLD, 0)
+    STYLE_DEF(QE_STYLE_DIFF_HEAD, "diff-head", /* bold orange */
+              QERGB(0xff, 0xb8, 0x6c), COLOR_TRANSPARENT, QE_FONT_STYLE_BOLD, 0)
+    STYLE_DEF(QE_STYLE_DIFF_MARK, "diff-mark", /* bold white on #44475a */
+              QERGB(0xf8, 0xf8, 0xf2), QERGB(0x44, 0x47, 0x5a), QE_FONT_STYLE_BOLD, 0)
     STYLE_DEF(QE_STYLE_DIFF_OLD, "diff-old", /* default on dark red */
               COLOR_TRANSPARENT, QERGB(0x40, 0x00, 0x00), 0, 0)
     STYLE_DEF(QE_STYLE_DIFF_NEW, "diff-new", /* default on dark green */
@@ -99,11 +99,11 @@
     /* dired coloring styles */
     STYLE_DEF(QE_STYLE_DIRED_DEFAULT, "dired-default", /* default */
               COLOR_DEFAULT, COLOR_TRANSPARENT, 0, 0)
-    STYLE_DEF(QE_STYLE_DIRED_HEADER, "dired-header", /* #f8a078 */
-              QERGB(0xf8, 0xa0, 0x78), COLOR_TRANSPARENT, 0, 0)
-    STYLE_DEF(QE_STYLE_DIRED_DIRECTORY, "dired-directory", /* #f84400 */
-              QERGB(0xf8, 0x44, 0x00), COLOR_TRANSPARENT, 0, 0)
-    STYLE_DEF(QE_STYLE_DIRED_FILENAME, "dired-file", /* #80ccf0 */
-              QERGB(0x80, 0xcc, 0xf0), COLOR_TRANSPARENT, 0, 0)
+    STYLE_DEF(QE_STYLE_DIRED_HEADER, "dired-header", /* #ffb86c */
+              QERGB(0xff, 0xb8, 0x6c), COLOR_TRANSPARENT, 0, 0)
+    STYLE_DEF(QE_STYLE_DIRED_DIRECTORY, "dired-directory", /* #8be9fd */
+              QERGB(0x8b, 0xe9, 0xfd), COLOR_TRANSPARENT, 0, 0)
+    STYLE_DEF(QE_STYLE_DIRED_FILENAME, "dired-file", /* #f8f8f2 */
+              QERGB(0xf8, 0xf8, 0xf2), COLOR_TRANSPARENT, 0, 0)
 
 #endif
