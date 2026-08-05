@@ -1603,6 +1603,8 @@ void isearch_toggle_regexp(EditState *s);
 void isearch_toggle_word_match(EditState *s);
 void isearch_colorize_matches(EditState *s, char32_t *buf, int len,
                               QETermStyle *sbuf, int offset);
+void isearch_colorize_jump_reset(EditState *s);
+char32_t isearch_jump_label(int index);
 void do_isearch(EditState *s, int argval, int dir);
 void do_query_replace(EditState *s, const char *search_str,
                       const char *replace_str, int argval);

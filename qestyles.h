@@ -69,6 +69,9 @@
               QERGB(0xf8, 0xf8, 0xf2), QERGB(0x62, 0x72, 0xa4), 0, 0)
     STYLE_DEF(QE_STYLE_SEARCH_MATCH, "search-match", /* bg on #f1fa8c */
               QERGB(0x28, 0x2a, 0x36), QERGB(0xf1, 0xfa, 0x8c), 0, 0)
+    STYLE_DEF(QE_STYLE_SEARCH_J, "search-j", /* black on red */
+              QERGB(0x00, 0x00, 0x00), QERGB(0xff, 0x55, 0x55), 0, 0)
+
     STYLE_DEF(QE_STYLE_BLANK_HILITE, "blank-hilite", /* white on #ff5555 */
               QERGB(0xf8, 0xf8, 0xf2), QERGB(0xff, 0x55, 0x55), 0, 0)
 

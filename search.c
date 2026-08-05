@@ -52,11 +52,13 @@ void *lre_realloc(void *opaque, void *ptr, size_t size) {
 #define SEARCH_FLAG_HEX_MASK   0x0030
 #define SEARCH_FLAG_MASK       0x003f
 #define SEARCH_FLAG_WRAPPED    0x0040
+#define SEARCH_FLAG_JCHAR      0x0080
 #define SEARCH_FLAG_ACTIVE     0x1000
 
 /* should separate search string length and number of match positions */
 #define SEARCH_LENGTH  2048
 #define SEARCH_STEPS   512
+#define SEARCH_JCHAR_SUCC 64
 #define FOUND_TAG      0x80000000
 #define FOUND_REV      0x40000000
 
@@ -72,6 +74,10 @@ struct ISearchState {
     int start_dir;
     int quoting;
     int dir;
+    int j_index;  /* next jump label index, reset at each redraw */
+    int j_nb_succ;  /* number of successor chars in j_succ */
+    char32_t j_succ[SEARCH_JCHAR_SUCC];  /* chars following matches in the visible area */
+    int j_match_offset[SEARCH_JCHAR_SUCC];  /* match offset per label index, -1 if none */
     int pos;  /* position in search_u32_steps */
     unsigned int search_u32_steps[SEARCH_STEPS];
     /* common */
@@ -525,6 +531,8 @@ static void isearch_run(ISearchState *is) {
         is->search_flags &= ~SEARCH_FLAG_WRAPPED;
     }
     buf_puts(out, "I-search");
+    if (is->search_flags & SEARCH_FLAG_JCHAR)
+        buf_puts(out, " flash");
     if (is->dir < 0)
         buf_puts(out, " backward");
     buf_puts(out, ": ");
@@ -759,6 +767,83 @@ void isearch_toggle_word_match(EditState *s) {
     isearch_cycle_flags(s, SEARCH_FLAG_WORD);
 }
 
+static void isearch_toggle_jchar(EditState *s) {
+    isearch_cycle_flags(s, SEARCH_FLAG_JCHAR);
+}
+
+static const char isearch_jump_alphabet[] = "asdghklqwertyuiopzxcvbnmfj";
+
+char32_t isearch_jump_label(int index) {
+    int nb = countof(isearch_jump_alphabet) - 1;
+    if (index < 0 || index >= nb)
+        return 0;
+    return isearch_jump_alphabet[index];
+}
+
+static int isearch_jump_alphabet_index(char32_t c) {
+    int i;
+    for (i = 0; i < countof(isearch_jump_alphabet) - 1; i++) {
+        if (isearch_jump_alphabet[i] == c)
+            return i;
+    }
+    return -1;
+}
+
+static int isearch_jump_succ_is_set(ISearchState *is, char32_t c) {
+    int i;
+    for (i = 0; i < is->j_nb_succ; i++) {
+        if (is->j_succ[i] == c)
+            return 1;
+    }
+    return 0;
+}
+
+void isearch_colorize_jump_reset(EditState *s) {
+    ISearchState *is = s->isearch_state;
+    if (is) {
+        int i, end, offset, found, found_end;
+        is->j_index = 0;
+        is->j_nb_succ = 0;
+        for (i = 0; i < countof(is->j_match_offset); i++)
+            is->j_match_offset[i] = -1;
+        if (is->search_u32_len <= 0)
+            return;
+        /* collect the chars right after each match in the visible area */
+        end = s->offset_top;
+        for (i = 0; i < (s->rows > 0 ? s->rows : 1); i++) {
+            end = eb_next_line(s->b, end);
+            if (end >= s->b->total_size) {
+                end = s->b->total_size;
+                break;
+            }
+        }
+        /* pass A: gather successor chars */
+        offset = s->offset_top;
+        while (is->j_nb_succ < countof(is->j_succ) &&
+               eb_search(s->b, 1, is->search_flags, offset, end,
+                         is->search_u32, is->search_u32_len, NULL, NULL,
+                         &found, &found_end) > 0) {
+            if (found >= end)
+                break;
+            if (found_end <= found) {
+                offset = eb_next(s->b, found_end);
+                continue;
+            }
+            if (found_end < s->b->total_size) {
+                int next_offset;
+                char32_t next_c = eb_nextc(s->b, found_end, &next_offset);
+                if (isearch_jump_alphabet_index(next_c) >= 0 &&
+                    !isearch_jump_succ_is_set(is, next_c)) {
+                    is->j_succ[is->j_nb_succ++] = next_c;
+                }
+            }
+            offset = found_end;
+        }
+        /* the label -> offset map is filled in by isearch_colorize_matches() */
+        is->j_index = 0;  /* colorize recomputes labels from scratch */
+    }
+}
+
 static void isearch_end(ISearchState *is) {
     /* save current search string to the search history buffer */
     QEmacsState *qs = is->s->qs;
@@ -809,6 +894,17 @@ static void isearch_exit(EditState *s, int key) {
     }
 }
 
+static int isearch_jump_match(EditState *s, int key) {
+    ISearchState *is = s->isearch_state;
+    int idx = isearch_jump_alphabet_index(key);
+    if (is && idx >= 0 && is->j_match_offset[idx] >= 0) {
+        s->offset = is->j_match_offset[idx];
+        isearch_exit(s, KEY_RET);
+        return 1;
+    }
+    return 0;
+}
+
 static void isearch_key(QEmacsState *qs, void *opaque, int key) {
     ISearchState *is = opaque;
     EditState *s;
@@ -832,6 +928,8 @@ static void isearch_key(QEmacsState *qs, void *opaque, int key) {
         } else {
             if (KEY_IS_SPECIAL(key) || KEY_IS_CONTROL(key)) {
                 isearch_exit(s, key);
+            } else if (isearch_jump_match(s, key)) {
+                /* jumped to a labeled match */
             } else {
                 isearch_printing_char(s, key);
             }
@@ -898,6 +996,22 @@ void do_isearch(EditState *s, int argval, int dir) {
     }
 }
 
+static void do_isearch_jchar(EditState *s, int argval, int dir) {
+    ISearchState *is;
+    QEmacsState *qs = s->qs;
+
+    if (s->flags & WF_MINIBUF) {
+        dpy_sound_bell(s->screen);
+        return;
+    }
+    is = set_search_state(s, argval, dir);
+    if (is != NULL) {
+        is->search_flags |= SEARCH_FLAG_JCHAR;
+        qe_grab_keys(qs, isearch_key, is);
+        isearch_run(is);
+    }
+}
+
 static int search_to_u32(char32_t *buf, int size,
                          const char *str, int flags)
 {
@@ -958,7 +1072,8 @@ void isearch_colorize_matches(EditState *s, char32_t *buf, int len,
         const char *str;
 
         eb_get_contents(is->minibuffer->b, contents, sizeof(contents), 1);
-        search_flags = search_string_get_flags(contents, SEARCH_FLAG_DEFAULT, &str);
+        search_flags = (search_flags & SEARCH_FLAG_JCHAR) |
+                       search_string_get_flags(contents, SEARCH_FLAG_DEFAULT, &str);
         is->search_u32_len = search_to_u32(is->search_u32, countof(is->search_u32),
                                            str, search_flags);
     }
@@ -1000,6 +1115,21 @@ void isearch_colorize_matches(EditState *s, char32_t *buf, int len,
             }
             for (i = start; i < stop; i++) {
                 sbuf[i] = QE_STYLE_SEARCH_HILITE;
+            }
+            if ((search_flags & SEARCH_FLAG_JCHAR) && start < len) {
+                int index = is->j_index;
+                int nb = countof(isearch_jump_alphabet) - 1;
+                /* skip labels equal to any char following a match */
+                while (index < nb &&
+                       isearch_jump_succ_is_set(is, isearch_jump_label(index)))
+                    index++;
+                if (index < nb) {
+                    /* no label left in range: leave match highlighted only */
+                    is->j_index = index + 1;
+                    is->j_match_offset[index] = found_offset;
+                    sbuf[start] = QE_STYLE_SEARCH_J |
+                                  ((index & 0xff) << QE_STYLE_JUMP_SHIFT);
+                }
             }
         }
         offset = found_end;
@@ -1580,7 +1710,7 @@ static const CmdDef isearch_commands[] = {
     CMD2( "isearch-toggle-hex", "M-C-b",
           "toggle normal/hex/unihex searching",
            isearch_toggle_hex, ES, "")
-    CMDx( "isearch-toggle-incremental", "C-o",
+    CMDx( "isearch-toggle-incremental", "",
           "toggle incremental search",
            isearch_toggle_incremental, ES, "")
 #ifdef CONFIG_REGEX
@@ -1591,6 +1721,9 @@ static const CmdDef isearch_commands[] = {
     CMD2( "isearch-toggle-word-match", "M-w",
           "toggle word match",
            isearch_toggle_word_match, ES, "")
+    CMD2( "isearch-toggle-jchar", "M-j",
+          "toggle showing first char of matches as 'j' on a red background",
+           isearch_toggle_jchar, ES, "")
     CMD2( "isearch-yank-char", "M-C-y",
           "Yank char from buffer onto end of search string",
            isearch_yank_char, ES, "")
@@ -1669,6 +1802,9 @@ static const CmdDef search_commands[] = {
     CMD3( "isearch-forward", "C-s",
           "Search forward incrementally",
           do_isearch, ESii, "p" "v", 1)
+    CMD3( "isearch-jchar", "C-o",
+          "Incremental search showing first char of matches as 'j'",
+          do_isearch_jchar, ESii, "p" "v", 1)
     CMD2( "query-replace", "M-%",
           "Replace a string with another interactively",
           do_query_replace, ESssi, "*"

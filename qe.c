@@ -4694,9 +4694,18 @@ int display_char_bidir(DisplayState *ds, int offset1, int offset2,
             if (e->show_selection)
                 style |= QE_STYLE_SEL;
             else
-                style = e->region_style;
+                /* style = e->region_style; */
+                if ((style & QE_STYLE_NUM) != QE_STYLE_SEARCH_J)
+                    style = e->region_style;
+              
         }
     }
+
+        if ((style & QE_STYLE_NUM) == QE_STYLE_SEARCH_J) {
+        int index = (style & QE_STYLE_JUMP_MASK) >> QE_STYLE_JUMP_SHIFT;
+        ch = isearch_jump_label(index);
+    }
+
     /* special patch for selection in hex mode */
     if (offset1 == offset2) {
         offset1 = -1;
@@ -5316,7 +5325,10 @@ int text_display_line(EditState *s, DisplayState *ds, int offset)
                     eb_get_pos(s->b, &line, &end_char, end_offset);
 
                 for (i = start_char; i < end_char; i++) {
+                    /* cp->sbuf[i] = s->region_style; */
+                  if ((cp->sbuf[i] & QE_STYLE_NUM) != QE_STYLE_SEARCH_J)
                     cp->sbuf[i] = s->region_style;
+
                 }
             }
         } else
@@ -5429,6 +5441,7 @@ static void generic_text_display(EditState *s)
     m->offsetc = s->offset;
     m->xc = m->yc = NO_CURSOR;
     display_init(ds, s, DISP_CURSOR_SCREEN, cursor_func, m);
+    isearch_colorize_jump_reset(s);
     offset = s->offset_top;
     for (;;) {
         if (ds->y <= 0) {
@@ -11744,7 +11757,7 @@ static const CmdDef basic_commands[] = {
     CMD2( "newline", "RET, LF",
           "Insert a newline, and move to left margin of the new line",
           do_newline, ES, "*")
-    CMD2( "open-line", "C-o",
+    CMD2( "open-line", "",
           "Insert a newline and leave point before it",
           do_open_line, ES, "*")
 

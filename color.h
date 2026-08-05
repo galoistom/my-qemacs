@@ -182,6 +182,11 @@ typedef uint16_t QETermStyle;
 #define QE_TERM_SET_BG(col, bg)  ((col) = ((col) & ~QE_TERM_BG_MASK) | ((QETermStyle)(bg) << QE_TERM_BG_SHIFT))
 #define QE_TERM_GET_FG(color)  (int)(((color) & QE_TERM_FG_MASK) >> QE_TERM_FG_SHIFT)
 #define QE_TERM_GET_BG(color)  (int)(((color) & QE_TERM_BG_MASK) >> QE_TERM_BG_SHIFT)
+/* spare high byte used to carry an isearch jump label index
+ * (only ever set on non-composite styles) */
+#define QE_STYLE_JUMP_SHIFT  24
+#define QE_STYLE_JUMP_MASK   0xFF000000
+
 
 typedef struct ColorDef {
     const char *name;   /* color name */
