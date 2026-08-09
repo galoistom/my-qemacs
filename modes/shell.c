@@ -4616,7 +4616,7 @@ static const CmdDef shell_commands[] = {
     CMD3( "shell-transpose-chars", "C-t",
           "Shell buffer ^T key",
           do_shell_transpose, ESi, "*" "v", CMD_TRANSPOSE_CHARS)
-    CMD3( "shell-transpose-words", "M-t",
+    CMD3( "shell-transpose-words", "",
           "Shell buffer transpose words",
           do_shell_transpose, ESi, "*" "v", CMD_TRANSPOSE_WORDS)
 };
@@ -4638,11 +4638,11 @@ static const CmdDef shell_global_commands[] = {
           "Start a shell buffer with a new remote shell connection",
           do_ssh, ESs,
           "#" "s{Open connection to (host or user@host: }|ssh|")
-    CMD2( "compile", "C-c C-e",
+    CMD2( "compile", "C-c C-e, C-j c",
           "Run a compiler command and display a new buffer with its collected output",
           do_compile, ESs,
           "#" "s{Compile command: }[shellcmd]|compile|")
-    CMD2( "make", "C-c m",
+    CMD2( "make", "",
           "Run make and display a new buffer with its collected output",
           do_compile, ESs,
           "#" "@{make}")
@@ -4650,10 +4650,10 @@ static const CmdDef shell_global_commands[] = {
           "Run man for a command and display a new buffer with its collected output",
           do_man, ESs,
           "#" "s{Show man page for: }|man|")
-    CMD3( "next-error", "C-x C-n, C-x `, M-g n, M-g M-n",
+    CMD3( "next-error", "C-j C-n, C-x `, M-g n, M-g M-n",
           "Move to the next error from the last shell command output",
           do_next_error, ESii, "#" "P" "v", +1)
-    CMD3( "previous-error", "C-x C-p, M-g p, M-g M-p",
+    CMD3( "previous-error", "C-j C-p, M-g p, M-g M-p",
           "Move to the previous error from the last shell command output",
           do_next_error, ESii, "#" "P" "v", -1)
     CMD2( "diff-buffer-with-file", "C-c C-d, C-c =",

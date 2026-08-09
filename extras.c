@@ -3754,7 +3754,7 @@ static const CmdDef extra_commands[] = {
     CMD3( "transpose-lines", "C-x C-t",
           "Swap line at point and previous line",
           do_transpose, ESi, "*" "v", CMD_TRANSPOSE_LINES)
-    CMD3( "transpose-words", "M-t",
+    CMD3( "transpose-words", "",
           "Swap words before and after point",
           do_transpose, ESi, "*" "v", CMD_TRANSPOSE_WORDS)
 

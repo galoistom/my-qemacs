@@ -11751,7 +11751,7 @@ static const CmdDef basic_commands[] = {
           "Decrease indentation by one tab width",
           do_untabulate, ES, "*")
     //CMD2( "space", "SPC", "Insert a space", do_space, ESi, "*" "P")
-    CMD2( "quoted-insert", "C-q",
+    CMD2( "quoted-insert", "",
           "Read next input character and insert it",
           do_quoted_insert, ESi, "*" "p")
     CMD2( "newline", "RET, LF",
@@ -11807,10 +11807,10 @@ static const CmdDef basic_commands[] = {
     CMD2( "forward-word", "M-f, C-right, M-right, C-S-right, M-S-right",
           "Move to the end of the word on or after point",
           do_word_left_right, ESi, "p")
-    CMD1( "scroll-down", "M-v, pageup, S-pageup",
+    CMD1( "scroll-down", "M-n, pageup, S-pageup",
           "Display the previous page",
           do_scroll_up_down, -2) /* u? */
-    CMD1( "scroll-up", "C-v, pagedown, S-pagedown",
+    CMD1( "scroll-up", "M-p, pagedown, S-pagedown",
           "Display the next page",
           do_scroll_up_down, 2) /* u? */
     CMD1( "scroll-down-one", "M-z",
@@ -11851,7 +11851,7 @@ static const CmdDef basic_commands[] = {
     CMD0( "mark-word", "M-e",
           "Mark the word after point",
           do_mark_word)
-    CMD0( "exchange-point-and-mark", "C-x C-x",
+    CMD0( "exchange-point-and-mark", "C-j C-j",
           "Exchange point and the buffer mark",
           do_exchange_point_and_mark)
     CMD0( "mark-whole-buffer", "C-j h",
@@ -11896,7 +11896,7 @@ static const CmdDef basic_commands[] = {
           do_find_file, ESsi,
           "#" "s{Find file: }[file]|file|"
           "v", 0) /* u? */
-    CMD3( "find-file-other-window", "C-x M-f",
+    CMD3( "find-file-other-window", "C-j M-f",
           "Load a file into a new buffer and/or display it in a new window",
           do_find_file_other_window, ESsi,
           "#" "s{Find file: }[file]|file|"
@@ -11915,7 +11915,7 @@ static const CmdDef basic_commands[] = {
           "Insert the contents of a file at point",
           do_insert_file, ESs, "*"
           "#" "s{Insert file: }[file]|file|") /* u? */
-    CMD0( "save-buffer", "C-j C-s",
+    CMD0( "save-buffer", "C-j C-s, M-j",
           "Save the buffer contents to the associated file if modified",
           do_save_buffer) /* u? */
     CMD2( "write-file", "C-j C-w",
@@ -11942,7 +11942,7 @@ static const CmdDef basic_commands[] = {
     CMD2( "previous-buffer", "C-j C-left",
           "Switch to the previous buffer",
           do_buffer_navigation, ESi, "#" "q")
-    CMD0( "toggle-read-only", "C-x C-q, C-c %",
+    CMD0( "toggle-read-only", "C-j C-q, C-c %",
           "Toggle the read-only flag of the current buffer",
           do_toggle_read_only)
     CMD2( "not-modified", "M-~, C-c ~",
@@ -11996,7 +11996,7 @@ static const CmdDef basic_commands[] = {
           "Set the numeric prefix argument",
           do_prefix_argument, ESi, "k")
     CMD0( "keyboard-quit",
-          "C-g, C-x C-g, C-c C-g, C-h C-g, M-C-g, ESC ESC ESC, QUIT",
+          "C-g, C-j C-g, C-c C-g, C-h C-g, M-C-g, ESC ESC ESC, QUIT",
           "Abort the current command",
           do_keyboard_quit)
     CMD0( "unknown-key",
@@ -12004,13 +12004,13 @@ static const CmdDef basic_commands[] = {
           "An unknown key was pressed",
           do_unknown_key)
 
-    CMD0( "start-kbd-macro", "C-x (",
+    CMD0( "start-kbd-macro", "C-j (",
           "Start recording a keyboard macro",
           do_start_kbd_macro)
-    CMD0( "end-kbd-macro", "C-x )",
+    CMD0( "end-kbd-macro", "C-j )",
           "End recording a keyboard macro",
           do_end_kbd_macro)
-    CMD2( "call-last-kbd-macro", "C-x e, C-\\",
+    CMD2( "call-last-kbd-macro", "C-j e, C-\\",
           "Run the last recorded keyboard macro",
           do_call_last_kbd_macro, ESi, "p")
     CMD2( "define-kbd-macro", "",
@@ -12122,7 +12122,7 @@ static const CmdDef basic_commands[] = {
     CMD1( "delete-window", "C-j 0, CLOSE, C-c w x",
           "Delete the current window",
           do_delete_window, 0)
-    CMD3( "delete-other-windows", "C-j 1, C-c w f",
+    CMD3( "delete-other-windows", "C-j 1, C-c w f, M-F",
           "Delete all other windows",
           do_delete_other_windows, ESi, "#" "v", 0)
     // XXX: should be flagged as non interactive
@@ -12135,10 +12135,10 @@ static const CmdDef basic_commands[] = {
     CMD0( "delete-hidden-windows", "",
           "Delete the hidden windows",
           do_delete_hidden_windows)
-    CMD3( "split-window-vertically", "C-j 2, C-c w t",
+    CMD3( "split-window-vertically", "C-j 2, C-c w t, M-v",
           "Split the current window vertically",
           do_split_window, ESii, "#" "P" "v", SW_STACKED)
-    CMD3( "split-window-horizontally", "C-j 3, C-c w v",
+    CMD3( "split-window-horizontally", "C-j 3, C-c w v, M-t",
           "Split the current window side by side",
           do_split_window, ESii, "#" "P" "v", SW_SIDE_BY_SIDE)
     CMD3( "split-window-above", "",
@@ -12252,7 +12252,7 @@ static const CmdDef basic_commands[] = {
     CMD2( "suspend-qemacs", "", //"C-z",
           "Suspend Quick Emacs",
           do_suspend_qemacs, ESi, "P")
-    CMD2( "exit-qemacs", "C-x C-c, EXIT, C-j C-c",
+    CMD2( "exit-qemacs", "C-x C-c, EXIT, C-j C-c, C-q",
           "Exit Quick Emacs",
           do_exit_qemacs, ESi, "P")
     CMD0( "refresh", "C-l",
