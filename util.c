@@ -273,11 +273,13 @@ char *get_homedir(char *dest, size_t size, const char *login) {
             homedir = pw->pw_dir;
     } else {
         homedir = getenv("HOME");
+#ifndef __ANDROID__
         if (!homedir) {
             struct passwd *pw = getpwent();
             if (pw)
                 homedir = pw->pw_dir;
         }
+#endif
     }
     if (homedir) {
         pstrcpy(dest, size, homedir);
