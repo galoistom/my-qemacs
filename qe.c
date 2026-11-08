@@ -4248,11 +4248,16 @@ void display_init(DisplayState *ds, EditState *e, enum DisplayType do_disp,
        or if global-linum-mode was selected and buffer is not special
      */
     if (has_linum_mode(e)) {
-        int line_num = 0, col_num = 0, digits = 1, n;
+        int top_line = 0, last_line = 0, col_num = 0, digits = 1, n;
+        int line_height = max_int(ds->default_line_height, 1);
+        int visible_lines = (e->height + line_height - 1) / line_height;
+        int offset = clamp_offset(e->offset_top, 0, e->b->total_size);
 
-        eb_get_pos(e->b, &line_num, &col_num, e->b->total_size);
-        /* line_num is the 0 based index of the last line */
-        n = line_num + 1;
+        /* compute the width from the line numbers currently visible,
+           not from the total number of lines in the buffer */
+        eb_get_pos(e->b, &top_line, &col_num, offset);
+        eb_get_pos(e->b, &last_line, &col_num, e->b->total_size);
+        n = min_int(top_line + max_int(visible_lines, 1), last_line) + 1;
         while (n >= 10) {
             n /= 10;
             digits++;
