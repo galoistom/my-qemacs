@@ -1102,6 +1102,7 @@ struct QEmacsState {
     int ignore_preproc;    /* ignore preprocessor directives when comparing windows */
     int ignore_equivalent;  /* ignore equivalent strings defined by `define-equivalent` */
     int hilite_region;  /* hilite the current region when selecting */
+    int auto_pair;      /* insert matching delimiters automatically */
     int mmap_threshold; /* minimum file size for mmap */
     int max_load_size;  /* maximum file size for loading in memory */
     int default_tab_width;      /* DEFAULT_TAB_WIDTH */
@@ -1300,6 +1301,7 @@ struct DisplayState {
     int cur_hex_mode;   /* true if current char is in hex mode */
     int hex_mode;       /* hex mode from edit_state, -1 if all chars wanted */
     int line_numbers;   /* display line numbers if enough space */
+    int line_number_digits; /* width of the line number field in chars */
     void *cursor_opaque;
     int (*cursor_func)(struct DisplayState *,
                        int offset1, int offset2, int line_num,

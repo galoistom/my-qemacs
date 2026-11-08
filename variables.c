@@ -31,6 +31,12 @@ static QVarType qe_variable_set_value_generic(EditState *s, VarDef *vp, void *pt
                                               const char *value, int num);
 static QVarType qe_variable_set_value_style(EditState *s, VarDef *vp, void *ptr,
                                             const char *value, int num);
+static QVarType qe_variable_set_value_refresh(EditState *s, VarDef *vp, void *ptr,
+                                              const char *value, int num);
+static QVarType qe_variable_set_value_line_number_mode(EditState *s, VarDef *vp, void *ptr,
+                                                       const char *value, int num);
+static QVarType qe_variable_set_value_linum(EditState *s, VarDef *vp, void *ptr,
+                                            const char *value, int num);
 
 const char * const var_domain[] = {
     "global",   /* VAR_GLOBAL */
@@ -88,6 +94,26 @@ static VarDef var_table[] = {
            "Set to ignore equivalent strings defined by define-equivalent." )
     S_VAR( "hilite-region", hilite_region, VAR_NUMBER, VAR_RW_SAVE,
            "Set to highlight the region after setting the mark." )
+    S_VAR( "auto-pair", auto_pair, VAR_NUMBER, VAR_RW_SAVE,
+           "Set to automatically insert matching brackets and quotes." )
+    S_VAR_F( "line-number-mode", line_number_mode, VAR_NUMBER, VAR_RW_SAVE,
+           qe_variable_set_value_line_number_mode,
+           "Set to display line numbers in the mode line and left gutter." )
+    S_VAR_F( "mode-line-line-number-mode", line_number_mode, VAR_NUMBER, VAR_RW_SAVE,
+           qe_variable_set_value_refresh,
+           "Set to display line numbers in mode lines only." )
+    S_VAR_F( "column-number-mode", column_number_mode, VAR_NUMBER, VAR_RW_SAVE,
+           qe_variable_set_value_refresh,
+           "Set to display column numbers in mode lines." )
+    S_VAR_F( "global-linum-mode", global_linum_mode, VAR_NUMBER, VAR_RW_SAVE,
+           qe_variable_set_value_refresh,
+           "Set to display line numbers in the left gutter for all buffers." )
+    B_VAR_F( "linum-mode", linum_mode, VAR_NUMBER, VAR_RW,
+           qe_variable_set_value_linum,
+           "Set to display line numbers in the left gutter for this buffer." )
+    B_VAR_F( "display-line-numbers-mode", linum_mode, VAR_NUMBER, VAR_RW,
+           qe_variable_set_value_linum,
+           "Set to display line numbers in the left gutter for this buffer." )
     S_VAR( "mmap-threshold", mmap_threshold, VAR_NUMBER, VAR_RW_SAVE,   // XXX: need set_value function
            "Size from which files are mmapped instead of loaded in memory." )
     S_VAR( "max-load-size", max_load_size, VAR_NUMBER, VAR_RW_SAVE,   // XXX: need set_value function
@@ -388,6 +414,43 @@ static QVarType qe_variable_set_value_generic(EditState *s, VarDef *vp, void *pt
         return VAR_UNKNOWN;
     }
     return vp->type;
+}
+
+static QVarType qe_variable_set_value_refresh(EditState *s, VarDef *vp, void *ptr,
+                                              const char *value, int num)
+{
+    QVarType ret = qe_variable_set_value_generic(s, vp, ptr, value, num);
+
+    if (ret == VAR_NUMBER)
+        s->qs->complete_refresh = 1;
+    return ret;
+}
+
+static QVarType qe_variable_set_value_line_number_mode(EditState *s, VarDef *vp,
+                                                       void *ptr, const char *value,
+                                                       int num)
+{
+    QVarType ret = qe_variable_set_value_generic(s, vp, ptr, value, num);
+
+    if (ret == VAR_NUMBER) {
+        /* keep the gutter and mode line settings together, like the
+           `line-number-mode` command */
+        s->qs->global_linum_mode = s->qs->line_number_mode;
+        s->qs->complete_refresh = 1;
+    }
+    return ret;
+}
+
+static QVarType qe_variable_set_value_linum(EditState *s, VarDef *vp, void *ptr,
+                                            const char *value, int num)
+{
+    QVarType ret = qe_variable_set_value_generic(s, vp, ptr, value, num);
+
+    if (ret == VAR_NUMBER) {
+        s->b->linum_mode_set = 1;
+        s->qs->complete_refresh = 1;
+    }
+    return ret;
 }
 
 QVarType qe_set_variable(EditState *s, const char *name,

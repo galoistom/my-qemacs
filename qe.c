@@ -1141,6 +1141,8 @@ static void do_backward_delete_tab(EditState *s, int backspace) {
     eb_delete_range(s->b, offset, s->offset);
 }
 
+static int do_auto_delete_pair(EditState *s);
+
 void do_backspace(EditState *s, int argval)
 {
     int endpos;
@@ -1161,6 +1163,9 @@ void do_backspace(EditState *s, int argval)
      * do_append_next_kill silently ignored.
      */
     if (do_delete_selection(s))
+        return;
+
+    if (argval == NO_ARG && do_auto_delete_pair(s))
         return;
 
     if (s->overwrite) {
@@ -1882,6 +1887,99 @@ int do_delete_selection(EditState *s)
     return res;
 }
 
+/*---------------- Auto pairing ----------------*/
+
+static const char pair_open_chars[] = "([{\"";
+static const char pair_close_chars[] = ")]}\"";
+
+static int auto_pair_enabled(EditState *s)
+{
+    return s->qs->auto_pair
+        && !s->overwrite
+        && !(s->flags & (WF_MINIBUF | WF_POPUP))
+        && (s->mode->flags & MODEF_SYNTAX || s->mode == &text_mode)
+        && s->mode->write_char == text_write_char;
+}
+
+/* Insert the matching closing character after an opening one and
+   leave point between them. Return true if handled. */
+static int do_auto_pair_char(EditState *s, int key)
+{
+    char buf[2 * MAX_CHAR_BYTES];
+    const char *p;
+    int offset, len, len1;
+    char32_t c;
+
+    if (!auto_pair_enabled(s) || key <= 0 || key >= 0x80)
+        return 0;
+    p = strchr(pair_open_chars, key);
+    if (!p)
+        return 0;
+
+    /* do not pair when the same character is already at point or
+       when a quote is being escaped with a backslash */
+    c = eb_nextc(s->b, s->offset, &offset);
+    if (c == key)
+        return 0;
+    if (key == '"' && s->offset > 0
+    &&  eb_prevc(s->b, s->offset, &offset) == '\\')
+        return 0;
+
+    len = eb_encode_char32(s->b, buf, key);
+    if (len <= 0)
+        return 0;
+    len1 = eb_encode_char32(s->b, buf + len,
+                            pair_close_chars[p - pair_open_chars]);
+    if (len1 <= 0)
+        return 0;
+    eb_insert(s->b, s->offset, buf, len + len1);
+    s->offset += len;
+    s->region_style = 0;
+    s->compose_len = 0;
+    if (s->b->last_log_char == ' ')
+        s->b->last_log = LOGOP_FREE;
+    s->b->last_log_char = key;
+    return 1;
+}
+
+/* Skip over the matching closing character if it is already at point.
+   Return true if handled. */
+static int do_auto_skip_char(EditState *s, int key)
+{
+    int offset;
+    char32_t c;
+
+    if (!auto_pair_enabled(s) || key <= 0 || key >= 0x80)
+        return 0;
+    if (!strchr(pair_close_chars, key))
+        return 0;
+    c = eb_nextc(s->b, s->offset, &offset);
+    if (c != key)
+        return 0;
+    s->offset = offset;
+    return 1;
+}
+
+/* Delete both characters when backspacing between a matching pair. */
+static int do_auto_delete_pair(EditState *s)
+{
+    int offset, offset1;
+    char32_t c;
+    const char *p;
+
+    if (!auto_pair_enabled(s) || s->offset <= 0)
+        return 0;
+    c = eb_prevc(s->b, s->offset, &offset);
+    if (c == 0 || c >= 0x80 || (p = strchr(pair_open_chars, c)) == NULL)
+        return 0;
+    if (eb_nextc(s->b, s->offset, &offset1)
+    !=  pair_close_chars[p - pair_open_chars])
+        return 0;
+    eb_delete_range(s->b, offset, offset1);
+    s->offset = offset;
+    return 1;
+}
+
 void do_char(EditState *s, int key, int argval) {
     int repeat = (argval == NO_ARG) ? 1 : max_int(0, argval);
 
@@ -1918,8 +2016,11 @@ void do_char(EditState *s, int key, int argval) {
     do_delete_selection(s);
 
     if (s->mode->write_char) {
-        while (repeat --> 0)
+        while (repeat --> 0) {
+            if (do_auto_skip_char(s, key) || do_auto_pair_char(s, key))
+                continue;
             s->mode->write_char(s, key);
+        }
     }
 }
 
@@ -3161,8 +3262,31 @@ static void update_setting(EditState *s, const char *name, int *pval, int argval
     put_status(s, "%s %s", name, *pval ? "enabled" : "disabled");
 }
 
+static int has_linum_mode(EditState *s) {
+    return (s->b->linum_mode_set ? s->b->linum_mode :
+            (s->qs->global_linum_mode &&
+             !(s->b->flags & (BF_DIRED | BF_SHELL)) &&
+             !(s->flags & (WF_POPUP | WF_MINIBUF))));
+}
+
 static void do_line_number_mode(EditState *s, int argval) {
-    update_setting(s, "line-number-mode", &s->qs->line_number_mode, argval);
+    int enable = (argval == NO_ARG) ? !has_linum_mode(s) : (argval > 0);
+
+    /* `line-number-mode` is the user friendly toggle: it controls both
+       the line numbers in the mode line and in the left gutter.  Use
+       `mode-line-line-number-mode` to only toggle the mode line
+       display, or `linum-mode` to only toggle the current buffer. */
+    s->qs->line_number_mode = enable;
+    s->qs->global_linum_mode = enable;
+    s->b->linum_mode = enable;
+    s->b->linum_mode_set = 1;
+    s->qs->complete_refresh = 1;
+    put_status(s, "line-number-mode %s", enable ? "enabled" : "disabled");
+}
+
+static void do_mode_line_line_number_mode(EditState *s, int argval) {
+    update_setting(s, "mode-line-line-number-mode",
+                   &s->qs->line_number_mode, argval);
 }
 
 static void do_column_number_mode(EditState *s, int argval) {
@@ -3171,13 +3295,6 @@ static void do_column_number_mode(EditState *s, int argval) {
 
 static void do_global_linum_mode(EditState *s, int argval) {
     update_setting(s, "global-linum-mode", &s->qs->global_linum_mode, argval);
-}
-
-static int has_linum_mode(EditState *s) {
-    return (s->b->linum_mode_set ? s->b->linum_mode :
-            (s->qs->global_linum_mode &&
-             !(s->b->flags & (BF_DIRED | BF_SHELL)) &&
-             !(s->flags & (WF_POPUP | WF_MINIBUF))));
 }
 
 static void do_linum_mode(EditState *s, int argval) {
@@ -4131,8 +4248,17 @@ void display_init(DisplayState *ds, EditState *e, enum DisplayType do_disp,
        or if global-linum-mode was selected and buffer is not special
      */
     if (has_linum_mode(e)) {
-        // XXX: gutter width should depend on number of digits in line numbers
-        ds->line_numbers = ds->space_width * 8;
+        int line_num = 0, col_num = 0, digits = 1, n;
+
+        eb_get_pos(e->b, &line_num, &col_num, e->b->total_size);
+        /* line_num is the 0 based index of the last line */
+        n = line_num + 1;
+        while (n >= 10) {
+            n /= 10;
+            digits++;
+        }
+        ds->line_number_digits = digits;
+        ds->line_numbers = ds->space_width * (digits + 1);
         if (ds->line_numbers > e->width / 2)
             ds->line_numbers = 0;
     }
@@ -5242,9 +5368,9 @@ int text_display_line(EditState *s, DisplayState *ds, int offset)
 
     /* line numbers */
     if (ds->line_numbers) {
-        // XXX: line_numbers should be the number of characters to use
         ds->style = QE_STYLE_GUTTER;
-        display_printf(ds, -1, -1, "%6d  ", line_num + 1);
+        display_printf(ds, -1, -1, "%*d ", ds->line_number_digits,
+                       line_num + 1);
         ds->style = 0;
     }
 
@@ -12287,8 +12413,11 @@ static const CmdDef basic_commands[] = {
 
     /* non standard mappings */
     CMD2( "line-number-mode", "",
-          "Control the display of line numbers in mode lines",
+          "Control the display of line numbers in the mode line and left gutter",
           do_line_number_mode, ESi, "P")
+    CMD2( "mode-line-line-number-mode", "",
+          "Control the display of line numbers in mode lines only",
+          do_mode_line_line_number_mode, ESi, "P")
     CMD2( "column-number-mode", "",
           "Control the display of column numbers in mode lines",
           do_column_number_mode, ESi, "P")
@@ -12296,6 +12425,9 @@ static const CmdDef basic_commands[] = {
           "Control the display of line numbers in the left gutter for all buffers",
           do_global_linum_mode, ESi, "P")
     CMD2( "linum-mode", "C-x RET l, C-c l",
+          "Control the display of line numbers in the left gutter for the current buffer",
+          do_linum_mode, ESi, "P")
+    CMD2( "display-line-numbers-mode", "",
           "Control the display of line numbers in the left gutter for the current buffer",
           do_linum_mode, ESi, "P")
     CMD2( "toggle-line-numbers", "",    /* for compatibility with previous versions */
@@ -12481,6 +12613,7 @@ static int qe_init(QEmacsState *qs, int argc, char **argv)
     qs->argv = argv;
 
     qs->hilite_region = 1;
+    qs->auto_pair = 1;
     qs->line_number_mode = 1;
     qs->column_number_mode = 1;
     qs->shell_mode_auto_interactive = 1;

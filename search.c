@@ -975,6 +975,22 @@ static ISearchState *set_search_state(EditState *s, int argval, int dir) {
         flags |= SEARCH_FLAG_REGEX;
 #endif
     is->search_flags = flags;
+
+    if (s->region_style && s->b->mark != s->offset) {
+        int from = min_offset(s->b->mark, s->offset);
+        int to = max_offset(s->b->mark, s->offset);
+
+        /* deactivate region hilite */
+        s->region_style = 0;
+        if (!(flags & SEARCH_FLAG_REGEX) && !s->hex_mode) {
+            /* search the selected text, starting after or before it */
+            is->saved_mark = from;
+            is->start_offset = (dir >= 0) ? to : from;
+            s->b->mark = from;
+            s->offset = is->start_offset;
+            isearch_grab(is, s->b, from, to);
+        }
+    }
     return is;
 }
 

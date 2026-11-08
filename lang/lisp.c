@@ -139,7 +139,40 @@ static const char scheme_keywords[] = {
 };
 
 static const char racket_keywords[] = {
-    ""
+    /* core forms */
+    "define|define-values|define-syntax|define-syntax-rule|define-syntaxes|"
+    "define-for-syntax|define-struct|define-struct/derived|"
+    "define-simple-macro|define/contract|define/override|define/override*|"
+    "define/augment|define/augment-final|define/public|define/private|"
+    "define/final|define-logger|define-namespace-anchor|"
+    "define-sequence-syntax|define-splicing-for-clause-syntax|"
+    "define-values-for-syntax|"
+    "lambda|case-lambda|"
+    "let|let*|letrec|let-values|let*-values|letrec-values|"
+    "let-syntax|let-syntaxes|letrec-syntax|letrec-syntaxes|let/ec|let/cc|"
+    "if|cond|case|and|or|when|unless|begin|begin0|begin-for-syntax|"
+    "set!|quote|quasiquote|unquote|unquote-splicing|"
+    "syntax|quasisyntax|unsyntax|unsyntax-splicing|"
+    "syntax-rules|syntax-case|with-syntax|with-syntax*|"
+    "require|provide|module|module*|module+|"
+    "all-defined-out|all-from-out|combine-in|combine-out|"
+    "except-in|except-out|only-in|only-out|prefix-in|prefix-out|"
+    "rename-in|rename-out|protect-out|"
+    "struct|struct*|match|match*|match-lambda|match-lambda*|"
+    "match-let|match-let*|match-letrec|match-define|match-define-values|"
+    "for|for*|for/list|for*/list|for/vector|for*/vector|for/hash|for*/hash|"
+    "for/and|for*/and|for/or|for*/or|for/fold|for*/fold|for/first|for*/first|"
+    "for/last|for*/last|for/sum|for*/sum|for/product|for*/product|"
+    "for/set|for*/set|for/dict|for*/dict|for/stream|for*/stream|"
+    "for/parallel|for*/parallel|for/foldr|for*/foldr|"
+    "do|delay|force|guard|parameterize|parameterize*|"
+    "with-handlers|with-handlers*|dynamic-wind|call-with-values|"
+    "values|apply|call/cc|call-with-current-continuation|"
+    "else|=>|_|...|"
+    /* structure and keyword arguments */
+    "mutable|transparent|prefab|methods|constructor-name|"
+    "extra-constructor-name|property|super|init|init-field|"
+    "inherit|inherit-field|defaults|fallbacks|async|break|final|"
 };
 
 static const char clojure_keywords[] = {
@@ -163,6 +196,7 @@ enum {
     IN_LISP_COMMENT  = 0x20,
     IN_LISP_STRING   = 0x40,
     IN_LISP_SCOMMENT = 0x80,
+    IN_LISP_HEAD     = 0x100,   /* expecting the first symbol of a list */
 };
 
 enum {
@@ -177,6 +211,7 @@ enum {
     LISP_STYLE_QSYMBOL    = QE_STYLE_PREPROCESS,
     LISP_STYLE_MACRO      = QE_STYLE_TAG,
     LISP_STYLE_PREPROCESS = QE_STYLE_PREPROCESS,
+    LISP_STYLE_FUNCTION   = QE_STYLE_FUNCTION,
 };
 
 static int lisp_get_symbol(char *buf, int buf_size, const char32_t *p)
@@ -195,40 +230,100 @@ static int lisp_get_symbol(char *buf, int buf_size, const char32_t *p)
     return i;
 }
 
-static int lisp_is_number(const char *str)
+static int lisp_isdigit_base(int c, int base)
 {
-    int i;
+    return (base == 2) ? qe_isbindigit(c)
+         : (base == 8) ? qe_isoctdigit(c)
+         : (base == 16) ? qe_isxdigit(c)
+         : qe_isdigit(c);
+}
 
-    if (*str == 'b' && str[1]) {
-        for (str++; qe_isbindigit(*str); str++)
-            continue;
-    } else
-    if (*str == 'o' && str[1]) {
-        for (str++; qe_isoctdigit(*str); str++)
-            continue;
-    } else
-    if (*str == 'x' && str[1]) {
-        for (str++; qe_isxdigit(*str); str++)
-            continue;
-    } else {
-        if ((*str == '-' || *str == 'd') && str[1])
+static int lisp_is_number(const char *str, int prefixed)
+{
+    int base = 10, digits = 0;
+
+    /* Racket special real values */
+    if (strequal(str, "+inf.0") || strequal(str, "-inf.0")
+    ||  strequal(str, "+nan.0") || strequal(str, "-nan.0"))
+        return 1;
+
+    /* optional radix prefix, the leading '#' is removed by the caller */
+    if (prefixed) {
+        if (*str == 'b' && str[1]) {
+            base = 2;
             str++;
-        if (qe_isdigit(*str)) {
-            for (; qe_isdigit(*str); str++)
-                continue;
+        } else
+        if (*str == 'o' && str[1]) {
+            base = 8;
+            str++;
+        } else
+        if (*str == 'x' && str[1]) {
+            base = 16;
+            str++;
+        } else
+        if (*str == 'd' && str[1]) {
+            str++;
+        } else
+        if ((*str == 'e' || *str == 'i') && str[1]) {
+            /* #e1.5 -> exact, #i1.5 -> inexact */
+            str++;
+        }
+    }
+    if (*str == '+' || *str == '-')
+        str++;
+
+    if (base == 10) {
+        if (*str == '.') {
+            /* .5 */
+            str++;
+            while (qe_isdigit(*str)) {
+                str++;
+                digits++;
+            }
+        } else {
+            while (qe_isdigit(*str)) {
+                str++;
+                digits++;
+            }
             if (*str == '.') {
-                for (str++; qe_isdigit(*str); str++)
-                    continue;
+                str++;
+                while (qe_isdigit(*str))
+                    str++;
             }
-            if (qe_tolower(*str) == 'e') {
-                i = 1;
-                if (str[i] == '+' || str[i] == '-')
-                    i++;
-                if (qe_isdigit(str[i])) {
-                    for (str += i + 1; qe_isdigit(*str); str++)
-                        continue;
-                }
+            if (*str == '/') {
+                /* rational 1/2 */
+                str++;
+                if (!qe_isdigit(*str))
+                    return 0;
+                while (qe_isdigit(*str))
+                    str++;
             }
+        }
+        if (digits == 0)
+            return 0;
+        if (qe_tolower(*str) == 'e') {
+            /* exponent 1.5e-3 */
+            str++;
+            if (*str == '+' || *str == '-')
+                str++;
+            if (!qe_isdigit(*str))
+                return 0;
+            while (qe_isdigit(*str))
+                str++;
+        }
+    } else {
+        while (lisp_isdigit_base(*str, base)) {
+            str++;
+            digits++;
+        }
+        if (digits == 0)
+            return 0;
+        if (*str == '.' || *str == '/') {
+            str++;
+            if (!lisp_isdigit_base(*str, base))
+                return 0;
+            while (lisp_isdigit_base(*str, base))
+                str++;
         }
     }
     return (*str) ? 0 : 1;
@@ -240,10 +335,14 @@ static void lisp_colorize_line(QEColorizeContext *cp,
 {
     int colstate = cp->colorize_state;
     int i = 0, start = i, len, level, style, style1, has_expr;
+    int head, was_head, was_scomment;
     int mode_flags = syn->colorize_flags;
     char kbuf[64];
 
     level = colstate & IN_LISP_LEVEL;
+    head = (colstate & IN_LISP_HEAD) != 0;
+    was_head = head;
+    was_scomment = (colstate & IN_LISP_SCOMMENT) != 0;
     style1 = style = 0;
     has_expr = 0;
 
@@ -256,6 +355,8 @@ static void lisp_colorize_line(QEColorizeContext *cp,
 
     while (i < n) {
         has_expr = 0;
+        was_head = head;
+        was_scomment = (colstate & IN_LISP_SCOMMENT) != 0;
         start = i;
         switch (str[i++]) {
         case ',':
@@ -264,6 +365,8 @@ static void lisp_colorize_line(QEColorizeContext *cp,
             FALLTHROUGH;
         case '`':
             style = LISP_STYLE_MACRO;
+            if (!(colstate & IN_LISP_SCOMMENT))
+                head = 0;
             break;
         case ';':
             if (mode_flags & LISP_LANG_JANET)
@@ -272,10 +375,17 @@ static void lisp_colorize_line(QEColorizeContext *cp,
             style = LISP_STYLE_COMMENT;
             break;
         case '(':
-            if (colstate & IN_LISP_SCOMMENT)
+        case '[':
+        case '{':
+            if (colstate & IN_LISP_SCOMMENT) {
                 level++;
+            } else {
+                head = 1;
+            }
             break;
         case ')':
+        case ']':
+        case '}':
             if (colstate & IN_LISP_SCOMMENT) {
                 if (level-- <= 1) {
                     SET_STYLE(sbuf, start, i - (level < 0), style1);
@@ -284,12 +394,21 @@ static void lisp_colorize_line(QEColorizeContext *cp,
                     style1 = 0;
                     continue;
                 }
+            } else {
+                head = 0;
             }
             break;
         case '#':
             if (mode_flags & LISP_LANG_JANET) {
                 i = n;
                 style = LISP_STYLE_COMMENT;
+                break;
+            }
+            if (str[i] == '(') {
+                /* #( ... ) -> vector object, not a function call */
+                i++;
+                if (!(colstate & IN_LISP_SCOMMENT))
+                    head = 0;
                 break;
             }
             if (str[i] == '|') {
@@ -424,7 +543,7 @@ static void lisp_colorize_line(QEColorizeContext *cp,
                 i += len - 1;
             has_symbol:
                 has_expr = 1;
-                if (lisp_is_number(kbuf)) {
+                if (lisp_is_number(kbuf, str[start] == '#')) {
                     style = LISP_STYLE_NUMBER;
                     break;
                 }
@@ -435,6 +554,11 @@ static void lisp_colorize_line(QEColorizeContext *cp,
                 }
                 if (strfind(syn->types, kbuf)) {
                     style = LISP_STYLE_TYPE;
+                    break;
+                }
+                if (was_head && (mode_flags & LISP_LANG_RACKET)) {
+                    /* first symbol of a list: function or macro name */
+                    style = LISP_STYLE_FUNCTION;
                     break;
                 }
                 /* skip other symbol */
@@ -456,8 +580,14 @@ static void lisp_colorize_line(QEColorizeContext *cp,
             SET_STYLE(sbuf, start, i, style);
             style = 0;
         }
+        if (has_expr && !was_scomment && !(colstate & IN_LISP_SCOMMENT)) {
+            /* the list head has been consumed */
+            head = 0;
+        }
     }
-    colstate = (colstate & ~IN_LISP_LEVEL) | (level & IN_LISP_LEVEL);
+    colstate = (colstate & ~(IN_LISP_LEVEL | IN_LISP_HEAD))
+             | (level & IN_LISP_LEVEL)
+             | (head ? IN_LISP_HEAD : 0);
     cp->colorize_state = colstate;
 }
 
