@@ -216,6 +216,12 @@ ifndef TARGET_TINY
 
 OBJS+= extras.o variables.o
 
+ifdef CONFIG_TREESITTER
+  OBJS+= treesitter.o
+  CFLAGS+= $(TREESITTER_CFLAGS)
+  LIBS+= $(TREESITTER_LIBS) $(DLLIBS)
+endif
+
 ifdef CONFIG_QSCRIPT
   OBJS+= qscript.o eval.o
 endif

@@ -84,6 +84,7 @@ xrender="no"
 png="no"
 ffmpeg="no"
 html="no"
+treesitter="auto"
 doc="yes"
 plugins="yes"
 mmap="yes"
@@ -249,6 +250,8 @@ echo "  --disable-html           disable graphical html support"
 echo "  --disable-png            disable png support"
 echo "  --disable-plugins        disable plugins support"
 echo "  --disable-ffmpeg         disable ffmpeg support"
+echo "  --enable-treesitter      enable tree-sitter support"
+echo "  --disable-treesitter     disable tree-sitter support"
 echo "  --tiny-only              only build the very small version"
 echo "  --with-ffmpegdir=DIR     find ffmpeg sources and libraries in DIR"
 echo "                           for audio/video/image support"
@@ -372,6 +375,9 @@ for opt do
         ;;
       --enable-ffmpeg | --disable-ffmpeg)
         ffmpeg="$value"
+        ;;
+      --enable-treesitter | --disable-treesitter)
+        treesitter="$value"
         ;;
       --enable-* | --disable-*)
         echo "unknown option: $opt"
@@ -521,6 +527,7 @@ if test "$tiny_only" = "yes" ; then
     kmaps="no"
     modes="no"
     bidir="no"
+    treesitter="no"
 fi
 
 if test -z "$CFLAGS"; then
@@ -542,6 +549,33 @@ EOF
 gcc_major="2"
 if $cc -o $TMPO $TMPC 2> /dev/null ; then
     gcc_major="3"
+fi
+
+# check for tree-sitter
+treesitter_cflags=""
+treesitter_libs="-ltree-sitter"
+if test "$treesitter" != "no" ; then
+    if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists tree-sitter ; then
+        treesitter_cflags=`pkg-config --cflags tree-sitter`
+        treesitter_libs=`pkg-config --libs tree-sitter`
+    fi
+    cat > $TMPC <<EOF
+#include <tree_sitter/api.h>
+int main(void) {
+    TSParser *parser = ts_parser_new();
+    ts_parser_delete(parser);
+    return 0;
+}
+EOF
+    if $cc $treesitter_cflags -o $TMPO $TMPC $treesitter_libs 2> /dev/null ; then
+        treesitter="yes"
+    else
+        if test "$treesitter" = "yes" ; then
+            echo "tree-sitter not found"
+            exit 1
+        fi
+        treesitter="no"
+    fi
 fi
 
 # check typeof support
@@ -762,6 +796,13 @@ if test "$ffmpeg" = "yes" ; then
   echo "CONFIG_FFMPEG=yes" >> $TMPMAK
   echo "FFMPEG_SRCDIR=$ffmpeg_srcdir" >> $TMPMAK
   echo "FFMPEG_LIBDIR=$ffmpeg_libdir" >> $TMPMAK
+fi
+
+if test "$treesitter" = "yes" ; then
+  echo "#define CONFIG_TREESITTER 1" >> $TMPH
+  echo "CONFIG_TREESITTER=yes" >> $TMPMAK
+  echo "TREESITTER_CFLAGS=$treesitter_cflags" >> $TMPMAK
+  echo "TREESITTER_LIBS=$treesitter_libs" >> $TMPMAK
 fi
 
 if test "$kmaps" = "yes" ; then
