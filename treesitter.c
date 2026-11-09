@@ -30,6 +30,7 @@
 #ifndef CONFIG_WIN32
 #include <dlfcn.h>
 #include <regex.h>
+#include <unistd.h>
 #endif
 
 typedef const TSLanguage *(*TSLanguageFunc)(void);
@@ -101,16 +102,50 @@ static void ts_count_nodes(TSNode node, int depth,
                        node_count, error_count);
 }
 
-static const char *ts_grammar_path(void)
+static const char *ts_grammar_path(EditState *s, char *buf, int size)
 {
     const char *path = getenv("QE_TREESITTER_GRAMMAR");
-    return (path && *path) ? path : "libtree-sitter-racket.so";
+    char pattern[MAX_FILENAME_SIZE];
+
+    if (path && *path)
+        return path;
+    if (s && s->mode && s->mode->ts_grammar)
+        path = s->mode->ts_grammar;
+    else
+        path = "libtree-sitter-racket.so";
+
+    if (strchr(path, '/'))
+        return path;
+
+#ifndef CONFIG_WIN32
+    if (get_homedir(buf, size, NULL)) {
+        append_filename(buf, size, ".qe");
+        append_filename(buf, size, "tree-sitter");
+        append_filename(buf, size, path);
+        if (access(buf, R_OK) == 0)
+            return buf;
+    }
+    if (s && s->qs) {
+        snprintf(pattern, sizeof(pattern), "tree-sitter/%s", path);
+        if (qe_find_resource_file(s->qs, buf, size, pattern) >= 0)
+            return buf;
+    }
+    snprintf(buf, size, "./%s", path);
+    if (access(buf, R_OK) == 0)
+        return buf;
+#endif
+    return path;
 }
 
-static const char *ts_grammar_symbol(void)
+static const char *ts_grammar_symbol(EditState *s)
 {
     const char *symbol = getenv("QE_TREESITTER_SYMBOL");
-    return (symbol && *symbol) ? symbol : "tree_sitter_racket";
+
+    if (symbol && *symbol)
+        return symbol;
+    if (s && s->mode && s->mode->ts_symbol)
+        return s->mode->ts_symbol;
+    return "tree_sitter_racket";
 }
 
 static int ts_load_file(const char *path, char **bufp, int *sizep)
@@ -152,6 +187,16 @@ static int ts_load_query_source(QEmacsState *qs, const char *path,
     if (!path || !*path)
         return -1;
 
+#ifndef CONFIG_WIN32
+    if (path[0] != '/') {
+        if (get_homedir(full, sizeof(full), NULL)) {
+            append_filename(full, sizeof(full), ".qe");
+            append_filename(full, sizeof(full), path);
+            if (access(full, R_OK) == 0 && ts_load_file(full, bufp, sizep) == 0)
+                return 0;
+        }
+    }
+#endif
     if (qe_find_resource_file(qs, full, sizeof(full), path) >= 0) {
         if (ts_load_file(full, bufp, sizep) == 0)
             return 0;
@@ -561,6 +606,7 @@ static int treesitter_mode_init(EditState *s, EditBuffer *b, int flags)
     TSBufferState *ts;
     const char *grammar_path, *symbol_name, *query_path;
     const char *env;
+    char grammar_buf[MAX_FILENAME_SIZE];
     TSLanguageFunc language_func;
     const TSLanguage *language;
     TSParser *parser = NULL;
@@ -586,10 +632,8 @@ static int treesitter_mode_init(EditState *s, EditBuffer *b, int flags)
     if (!(b->flags & BF_UTF8) || b->eol_type == EOL_MAC)
         return -1;
 
-    grammar_path = (env = getenv("QE_TREESITTER_GRAMMAR")) && *env
-                 ? env : s->mode->ts_grammar;
-    symbol_name = (env = getenv("QE_TREESITTER_SYMBOL")) && *env
-                ? env : s->mode->ts_symbol;
+    grammar_path = ts_grammar_path(s, grammar_buf, sizeof(grammar_buf));
+    symbol_name = ts_grammar_symbol(s);
     query_path = (env = getenv("QE_TREESITTER_HIGHLIGHTS")) && *env
                ? env : s->mode->ts_highlight_query;
 
@@ -732,8 +776,9 @@ void treesitter_setup_mode(ModeDef *mode)
 static void do_tree_sitter_dump(EditState *s)
 {
 #ifndef CONFIG_WIN32
-    const char *grammar_path = ts_grammar_path();
-    const char *symbol_name = ts_grammar_symbol();
+    char grammar_buf[MAX_FILENAME_SIZE];
+    const char *grammar_path = ts_grammar_path(s, grammar_buf, sizeof(grammar_buf));
+    const char *symbol_name = ts_grammar_symbol(s);
     TSLanguageFunc language_func;
     TSParser *parser = NULL;
     TSTree *tree = NULL;
@@ -755,7 +800,8 @@ static void do_tree_sitter_dump(EditState *s)
 
     handle = dlopen(grammar_path, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
-        put_error(s, "tree-sitter: cannot load %s: %s",
+        put_error(s, "tree-sitter: cannot load %s: %s (install it in "
+                  "~/.qe/tree-sitter or set QE_TREESITTER_GRAMMAR)",
                   grammar_path, dlerror());
         return;
     }
