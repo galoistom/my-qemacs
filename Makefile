@@ -639,7 +639,7 @@ endif
 ifdef CONFIG_TREESITTER
 	$(INSTALL) -m 755 tools/tree-sitter-install \
 		$(DESTDIR)$(prefix)/bin/tree-sitter-install
-	for lang in c python racket rust; do \
+	for lang in c go python racket rust; do \
 		$(INSTALL) -m 755 -d $(DESTDIR)$(datadir)/qe/tree-sitter/queries/$$lang; \
 		$(INSTALL) -m 644 tree-sitter/queries/$$lang/highlights.scm \
 			$(DESTDIR)$(datadir)/qe/tree-sitter/queries/$$lang; \

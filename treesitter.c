@@ -918,6 +918,33 @@ done:
 #endif
 }
 
+static void ts_normalize_language(char *name, int size)
+{
+    if (strequal(name, "golang"))
+        pstrcpy(name, size, "go");
+    else
+    if (strequal(name, "c++") || strequal(name, "cxx"))
+        pstrcpy(name, size, "cpp");
+    else
+    if (strequal(name, "c#") || strequal(name, "csharp"))
+        pstrcpy(name, size, "c-sharp");
+    else
+    if (strequal(name, "js"))
+        pstrcpy(name, size, "javascript");
+    else
+    if (strequal(name, "py"))
+        pstrcpy(name, size, "python");
+    else
+    if (strequal(name, "rb"))
+        pstrcpy(name, size, "ruby");
+    else
+    if (strequal(name, "rs"))
+        pstrcpy(name, size, "rust");
+    else
+    if (strequal(name, "sh") || strequal(name, "shell"))
+        pstrcpy(name, size, "bash");
+}
+
 static void do_tree_sitter_load(EditState *s, const char *language)
 {
     char name[64], symbol[64], grammar[MAX_FILENAME_SIZE];
@@ -944,6 +971,7 @@ static void do_tree_sitter_load(EditState *s, const char *language)
     memcpy(name, language, len);
     name[len] = '\0';
     qe_strtolower(name, sizeof(name), name);
+    ts_normalize_language(name, sizeof(name));
 
     len = snprintf(symbol, sizeof(symbol), "tree_sitter_");
     for (i = 0; name[i] && len < (int)sizeof(symbol) - 1; i++)
@@ -982,6 +1010,81 @@ static void do_tree_sitter_load(EditState *s, const char *language)
                name, mode->name);
 }
 
+#if defined(CONFIG_ALL_MODES) && !defined(CONFIG_WIN32)
+static int ts_valid_language_name(const char *name)
+{
+    const unsigned char *p = (const unsigned char *)name;
+
+    if (!*p)
+        return 0;
+    for (; *p; p++) {
+        if (!qe_isalnum_(*p) && *p != '-' && *p != '_' && *p != '.')
+            return 0;
+    }
+    return 1;
+}
+
+static const char *ts_install_script(char *buf, int size)
+{
+    static const char * const candidates[] = {
+        "./tools/tree-sitter-install",
+        "./bin/tree-sitter-install",
+        CONFIG_QE_PREFIX "/bin/tree-sitter-install",
+    };
+    char cwd[MAX_FILENAME_SIZE];
+    size_t i;
+
+    for (i = 0; i < countof(candidates); i++) {
+        const char *path = candidates[i];
+
+        if (strstart(path, "./", &path)) {
+            get_curdir(cwd, sizeof(cwd));
+            snprintf(buf, size, "%s/%s", cwd, path);
+        } else {
+            pstrcpy(buf, size, path);
+        }
+        if (access(buf, X_OK) == 0)
+            return buf;
+    }
+    return "tree-sitter-install";
+}
+
+static void do_tree_sitter_install(EditState *s, const char *language)
+{
+    char name[64], script[MAX_FILENAME_SIZE], cmd[MAX_FILENAME_SIZE];
+    const char *installer;
+    int i, len;
+
+    if (!language || !*language) {
+        put_error(s, "tree-sitter: no language specified");
+        return;
+    }
+    while (*language == ' ' || *language == '\t')
+        language++;
+    len = strlen(language);
+    while (len > 0 && (language[len - 1] == ' ' || language[len - 1] == '\t'))
+        len--;
+    if (len <= 0 || len >= (int)sizeof(name)) {
+        put_error(s, "tree-sitter: invalid language name");
+        return;
+    }
+    memcpy(name, language, len);
+    name[len] = '\0';
+    qe_strtolower(name, sizeof(name), name);
+    ts_normalize_language(name, sizeof(name));
+
+    if (!ts_valid_language_name(name)) {
+        put_error(s, "tree-sitter: invalid language name '%s'", name);
+        return;
+    }
+
+    installer = ts_install_script(script, sizeof(script));
+    snprintf(cmd, sizeof(cmd), "%s %s", installer, name);
+    put_status(s, "tree-sitter: installing grammar '%s'...", name);
+    qe_run_shell_command(s, cmd);
+}
+#endif
+
 static const CmdDef treesitter_commands[] = {
     CMD2( "tree-sitter-dump", "",
           "Parse the current buffer with tree-sitter and show the syntax tree",
@@ -993,6 +1096,12 @@ static const CmdDef treesitter_commands[] = {
           "Load tree-sitter highlighting for the current mode",
           do_tree_sitter_load, ESs,
           "s{Tree-sitter language: }")
+#if defined(CONFIG_ALL_MODES) && !defined(CONFIG_WIN32)
+    CMD2( "tree-sitter-install", "",
+          "Build and install a tree-sitter grammar in ~/.qe/tree-sitter",
+          do_tree_sitter_install, ESs,
+          "s{Tree-sitter language: }")
+#endif
 };
 
 static int treesitter_init(QEmacsState *qs)

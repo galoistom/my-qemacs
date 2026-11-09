@@ -69,7 +69,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --list)
-        echo "Built-in languages: c python racket rust"
+        echo "Built-in languages: c go python racket rust"
         exit 0
         ;;
     -h|--help)
@@ -101,7 +101,19 @@ case "$lang" in
 esac
 
 case "$lang" in
+golang) lang=go ;;
+c++|cxx) lang=cpp ;;
+c#|csharp) lang=c-sharp ;;
+js) lang=javascript ;;
+py) lang=python ;;
+rb) lang=ruby ;;
+rs) lang=rust ;;
+sh|shell) lang=bash ;;
+esac
+
+case "$lang" in
 c)      [ -n "$repo" ] || repo=tree-sitter/tree-sitter-c ;;
+go)     [ -n "$repo" ] || repo=tree-sitter/tree-sitter-go ;;
 python) [ -n "$repo" ] || repo=tree-sitter/tree-sitter-python ;;
 racket) [ -n "$repo" ] || repo=6cdh/tree-sitter-racket ;;
 rust)   [ -n "$repo" ] || repo=tree-sitter/tree-sitter-rust ;;

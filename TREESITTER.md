@@ -10,6 +10,7 @@ tree-sitter grammar and `highlights.scm` query when both are available:
 
 - Racket
 - C
+- Go
 - Python
 - Rust
 
@@ -38,6 +39,7 @@ The helper script installs a grammar and its highlight query under
 
 ```sh
 tools/tree-sitter-install c
+tools/tree-sitter-install go
 tools/tree-sitter-install python
 tools/tree-sitter-install racket
 tools/tree-sitter-install rust
@@ -98,6 +100,7 @@ For the built-in modes, the default names are:
 
 ```text
 libtree-sitter-c.so       -> tree_sitter_c
+libtree-sitter-go.so      -> tree_sitter_go
 libtree-sitter-python.so  -> tree_sitter_python
 libtree-sitter-racket.so  -> tree_sitter_racket
 libtree-sitter-rust.so    -> tree_sitter_rust

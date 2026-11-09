@@ -2027,5 +2027,6 @@ EditBuffer *qe_new_shell_buffer(QEmacsState *qs, EditBuffer *b0, EditState *e,
                                 const char *bufname, const char *caption,
                                 const char *path, const char *cmd,
                                 int shell_flags);
+void qe_run_shell_command(EditState *s, const char *cmd);
 void qe_diff_buffer_with_file(EditState *s, EditBuffer *b);
 #endif

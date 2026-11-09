@@ -3899,6 +3899,11 @@ static void do_shell_command(EditState *e, const char *cmd)
     edit_set_mode(e, &pager_mode);
 }
 
+void qe_run_shell_command(EditState *e, const char *cmd)
+{
+    do_shell_command(e, cmd);
+}
+
 static void do_interactive_shell_command(EditState *e, const char *cmd)
 {
     char curpath[MAX_FILENAME_SIZE];

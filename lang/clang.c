@@ -2669,6 +2669,11 @@ static ModeDef go_mode = {
     .indent_func = c_indent_line,
     .auto_indent = 1,
     .fallback = &c_mode,
+#ifdef CONFIG_TREESITTER
+    .ts_grammar = "libtree-sitter-go.so",
+    .ts_symbol = "tree_sitter_go",
+    .ts_highlight_query = "tree-sitter/queries/go/highlights.scm",
+#endif
 };
 
 /*---------------- Scala programming language ----------------*/
@@ -4843,6 +4848,9 @@ static int c_init(QEmacsState *qs)
     qe_register_mode(qs, &java_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &php_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &go_mode, MODEF_SYNTAX);
+#ifdef CONFIG_TREESITTER
+    treesitter_setup_mode(&go_mode);
+#endif
     qe_register_mode(qs, &yacc_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &lex_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &csharp_mode, MODEF_SYNTAX);
