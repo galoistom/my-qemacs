@@ -71,7 +71,7 @@ int disable_crc;
 int use_session_file;
 #endif
 int use_html = 1;
-int is_player = 1;    /* Start in dired mode when invoked with no arguments */
+int is_player = 1;    /* Start in dired mode when invoked with a directory */
 #ifndef CONFIG_TINY
 static int free_everything;
 #endif
@@ -12792,8 +12792,10 @@ static int qe_init(QEmacsState *qs, int argc, char **argv)
     if (strequal(get_basename(argv[0]), "ffplay"))
         is_player = 1;
 #endif
-    if (is_player && !session_loaded && (_optind >= argc || S_ISDIR(s->b->file_mode))) {
-        /* if player, go to directory mode by default if no file selected */
+    if (is_player && !session_loaded
+    &&  _optind < argc && S_ISDIR(s->b->file_mode)) {
+        /* open directory arguments in dired, but keep the scratch buffer
+           when qemacs is started without file arguments */
         do_dired(s, NO_ARG);
         s = qs->active_window;
     }
