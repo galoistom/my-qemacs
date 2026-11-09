@@ -563,6 +563,7 @@ if test "$treesitter" != "no" ; then
 #include <tree_sitter/api.h>
 int main(void) {
     TSParser *parser = ts_parser_new();
+    (void)ts_language_abi_version((const TSLanguage *)0);
     ts_parser_delete(parser);
     return 0;
 }

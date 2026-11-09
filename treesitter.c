@@ -1,11 +1,6 @@
 /*
  * Tree-sitter support for QEmacs.
  *
- * This is the initial proof of concept: it parses the current buffer with
- * a dynamically loaded tree-sitter grammar and reports basic tree
- * statistics.  Highlighting, incremental parsing and indentation will be
- * added in later phases.
- *
  * Copyright (c) 2026.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -28,14 +23,48 @@
  */
 
 #include "qe.h"
+#include "treesitter.h"
 
 #include <tree_sitter/api.h>
 
 #ifndef CONFIG_WIN32
 #include <dlfcn.h>
+#include <regex.h>
 #endif
 
 typedef const TSLanguage *(*TSLanguageFunc)(void);
+
+typedef struct TSBufferState {
+    QEModeData base;
+
+    TSParser *parser;
+    TSTree *tree;
+    TSNode root;
+    TSQuery *highlights;
+    TSQueryCursor *cursor;
+    const TSLanguage *language;
+    void *grammar_handle;
+
+    int ready;
+    int dirty;
+    int tried;
+
+    int *byte_map;
+    int byte_map_size;
+    int *style_prio;
+    int style_prio_size;
+
+    uint32_t regex_count;
+#ifndef CONFIG_WIN32
+    regex_t *regex_cache;
+    int *regex_valid;
+    int *regex_tried;
+#endif
+    char *pred_text;
+    int pred_text_size;
+    uint32_t pred_match_id;
+    int pred_match_ok;
+} TSBufferState;
 
 typedef struct TSReadContext {
     EditBuffer *b;
@@ -82,6 +111,622 @@ static const char *ts_grammar_symbol(void)
 {
     const char *symbol = getenv("QE_TREESITTER_SYMBOL");
     return (symbol && *symbol) ? symbol : "tree_sitter_racket";
+}
+
+static int ts_load_file(const char *path, char **bufp, int *sizep)
+{
+    FILE *f;
+    long size;
+    char *buf;
+
+    f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    if (fseek(f, 0, SEEK_END) < 0 || (size = ftell(f)) < 0
+    ||  size > 64 * 1024 * 1024 || fseek(f, 0, SEEK_SET) < 0) {
+        fclose(f);
+        return -1;
+    }
+    buf = qe_malloc_array(char, size + 1);
+    if (!buf) {
+        fclose(f);
+        return -1;
+    }
+    if (size > 0 && fread(buf, 1, size, f) != (size_t)size) {
+        qe_free(&buf);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+    buf[size] = '\0';
+    *bufp = buf;
+    *sizep = (int)size;
+    return 0;
+}
+
+static int ts_load_query_source(QEmacsState *qs, const char *path,
+                                char **bufp, int *sizep)
+{
+    char full[MAX_FILENAME_SIZE];
+
+    if (!path || !*path)
+        return -1;
+
+    if (qe_find_resource_file(qs, full, sizeof(full), path) >= 0) {
+        if (ts_load_file(full, bufp, sizep) == 0)
+            return 0;
+    }
+    return ts_load_file(path, bufp, sizep);
+}
+
+static void ts_capture_style(const char *name,
+                             QETermStyle *stylep, int *priop)
+{
+    QETermStyle style = 0;
+    int prio = 0;
+
+    if (strequal(name, "comment") || strstart(name, "comment.", NULL)) {
+        style = QE_STYLE_COMMENT;
+        prio = 100;
+    } else
+    if (strstart(name, "string.", NULL)) {
+        style = QE_STYLE_STRING_Q;
+        prio = 55;
+    } else
+    if (strstart(name, "string", NULL)) {
+        style = QE_STYLE_STRING;
+        prio = 50;
+    } else
+    if (strstart(name, "escape", NULL)) {
+        style = QE_STYLE_STRING_Q;
+        prio = 60;
+    } else
+    if (strstart(name, "number", NULL)) {
+        style = QE_STYLE_NUMBER;
+        prio = 65;
+    } else
+    if (strstart(name, "constant.builtin", NULL)) {
+        style = QE_STYLE_TYPE;
+        prio = 60;
+    } else
+    if (strstart(name, "constant", NULL)) {
+        style = QE_STYLE_PREPROCESS;
+        prio = 60;
+    } else
+    if (strstart(name, "keyword", NULL)) {
+        style = QE_STYLE_KEYWORD;
+        prio = 70;
+    } else
+    if (strstart(name, "operator", NULL)) {
+        style = QE_STYLE_FUNCTION;
+        prio = 65;
+    } else
+    if (strequal(name, "function.head")) {
+        style = QE_STYLE_FUNCTION;
+        prio = 40;
+    } else
+    if (strstart(name, "function", NULL)) {
+        style = QE_STYLE_FUNCTION;
+        prio = 70;
+    } else
+    if (strstart(name, "type", NULL)) {
+        style = QE_STYLE_TYPE;
+        prio = 70;
+    } else
+    if (strequal(name, "variable.parameter")
+    ||  strequal(name, "variable.builtin")) {
+        style = QE_STYLE_TYPE;
+        prio = 45;
+    } else
+    if (strstart(name, "variable", NULL)) {
+        style = QE_STYLE_VARIABLE;
+        prio = 10;
+    } else
+    if (strstart(name, "punctuation", NULL)) {
+        style = 0;
+        prio = 0;
+    } else
+    if (strstart(name, "error", NULL)) {
+        style = QE_STYLE_ERROR;
+        prio = 110;
+    }
+    *stylep = style;
+    *priop = prio;
+}
+
+static int ts_lower_bound(const int *map, int lo, int hi, int value)
+{
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (map[mid] < value)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+static const char *ts_node_text(TSBufferState *ts, TSNode node, int *lenp)
+{
+    int start = (int)ts_node_start_byte(node);
+    int end = (int)ts_node_end_byte(node);
+    int len = end - start;
+
+    if (len < 0 || len > 1024 * 1024)
+        return NULL;
+    if (len + 1 > ts->pred_text_size) {
+        if (!qe_realloc_array(&ts->pred_text, len + 1))
+            return NULL;
+        ts->pred_text_size = len + 1;
+    }
+    if (len > 0 && eb_read(ts->base.b, start, ts->pred_text, len) != len)
+        return NULL;
+    ts->pred_text[len] = '\0';
+    *lenp = len;
+    return ts->pred_text;
+}
+
+#ifndef CONFIG_WIN32
+static regex_t *ts_get_regex(TSBufferState *ts, uint32_t string_id)
+{
+    const char *source;
+    uint32_t source_len;
+    char *pattern;
+    int rc;
+
+    if (string_id >= ts->regex_count)
+        return NULL;
+    if (!ts->regex_tried[string_id]) {
+        ts->regex_tried[string_id] = 1;
+        source = ts_query_string_value_for_id(ts->highlights, string_id,
+                                              &source_len);
+        if (source && source_len > 0) {
+            pattern = qe_malloc_array(char, source_len + 1);
+            if (pattern) {
+                memcpy(pattern, source, source_len);
+                pattern[source_len] = '\0';
+                rc = regcomp(&ts->regex_cache[string_id], pattern,
+                             REG_EXTENDED | REG_NOSUB);
+                if (rc == 0)
+                    ts->regex_valid[string_id] = 1;
+                qe_free(&pattern);
+            }
+        }
+    }
+    return ts->regex_valid[string_id] ? &ts->regex_cache[string_id] : NULL;
+}
+
+static int ts_match_regex(TSBufferState *ts, TSNode node,
+                          uint32_t string_id, int negate)
+{
+    regex_t *regex;
+    const char *text;
+    int text_len, found;
+
+    regex = ts_get_regex(ts, string_id);
+    if (!regex)
+        return 0;
+    text = ts_node_text(ts, node, &text_len);
+    if (!text)
+        return 0;
+    found = regexec(regex, text, 0, NULL, 0);
+    if (negate)
+        return found != 0;
+    return found == 0;
+}
+#else
+static int ts_match_regex(TSBufferState *ts, TSNode node,
+                          uint32_t string_id, int negate)
+{
+    (void)ts;
+    (void)node;
+    (void)string_id;
+    (void)negate;
+    return 1;
+}
+#endif
+
+static int ts_match_predicates(TSBufferState *ts, const TSQueryMatch *match)
+{
+    const TSQueryPredicateStep *steps;
+    uint32_t step_count = 0, i = 0;
+
+    if (match->id == ts->pred_match_id)
+        return ts->pred_match_ok;
+
+    ts->pred_match_id = match->id;
+    ts->pred_match_ok = 1;
+
+    steps = ts_query_predicates_for_pattern(ts->highlights,
+                                            match->pattern_index,
+                                            &step_count);
+    while (i < step_count) {
+        const char *name;
+        uint32_t name_len;
+        int is_match = 0, negate = 0, have_node = 0, have_regex = 0;
+        TSNode node;
+        uint32_t regex_id = 0;
+        uint16_t j;
+
+        if (steps[i].type != TSQueryPredicateStepTypeString)
+            break;
+        name = ts_query_string_value_for_id(ts->highlights, steps[i].value_id,
+                                            &name_len);
+        i++;
+        if ((name_len == 7 && memcmp(name, "#match?", 7) == 0)
+        ||  (name_len == 6 && memcmp(name, "match?", 6) == 0)) {
+            is_match = 1;
+        } else
+        if ((name_len == 11 && memcmp(name, "#not-match?", 11) == 0)
+        ||  (name_len == 10 && memcmp(name, "not-match?", 10) == 0)) {
+            is_match = 1;
+            negate = 1;
+        }
+
+        while (i < step_count
+        &&     steps[i].type != TSQueryPredicateStepTypeDone) {
+            if (steps[i].type == TSQueryPredicateStepTypeCapture) {
+                uint32_t capture_id = steps[i].value_id;
+                for (j = 0; j < match->capture_count; j++) {
+                    if (match->captures[j].index == capture_id) {
+                        node = match->captures[j].node;
+                        have_node = 1;
+                        break;
+                    }
+                }
+            } else
+            if (steps[i].type == TSQueryPredicateStepTypeString) {
+                if (is_match && !have_regex) {
+                    regex_id = steps[i].value_id;
+                    have_regex = 1;
+                }
+            }
+            i++;
+        }
+        if (i < step_count && steps[i].type == TSQueryPredicateStepTypeDone)
+            i++;
+
+        if (is_match) {
+            if (!have_node || !have_regex)
+                return ts->pred_match_ok = 0;
+            if (!ts_match_regex(ts, node, regex_id, negate))
+                return ts->pred_match_ok = 0;
+        }
+    }
+    return ts->pred_match_ok;
+}
+
+static int ts_apply_line(TSBufferState *ts, QEColorizeContext *cp,
+                         const char32_t *buf, int n, QETermStyle *sbuf)
+{
+    TSQueryMatch match;
+    uint32_t capture_index;
+    int char_start = 0;
+    int byte_start = cp->offset;
+    int line_end, i, *map;
+
+    if (n <= 0)
+        return 1;
+
+    if (buf[0] == 0xFEFF)
+        char_start = 1;
+
+    if (n + 1 > ts->byte_map_size) {
+        if (!qe_realloc_array(&ts->byte_map, n + 1))
+            return 0;
+        ts->byte_map_size = n + 1;
+    }
+    map = ts->byte_map;
+    {
+        int off = byte_start;
+        for (i = char_start; i < n; i++) {
+            map[i] = off;
+            eb_nextc(cp->b, off, &off);
+        }
+        map[n] = off;
+    }
+    line_end = map[n];
+    if (line_end <= byte_start)
+        return 1;
+
+    if (n + 1 > ts->style_prio_size) {
+        if (!qe_realloc_array(&ts->style_prio, n + 1))
+            return 0;
+        ts->style_prio_size = n + 1;
+    }
+    memset(ts->style_prio, 0, (n + 1) * sizeof(int));
+
+    if (!ts_query_cursor_set_byte_range(ts->cursor, byte_start, line_end))
+        return 1;
+    ts->pred_match_id = (uint32_t)-1;
+    ts_query_cursor_exec(ts->cursor, ts->highlights, ts->root);
+
+    while (ts_query_cursor_next_capture(ts->cursor, &match, &capture_index)) {
+        TSQueryCapture capture = match.captures[capture_index];
+
+        if (!ts_match_predicates(ts, &match))
+            continue;
+        const char *name;
+        uint32_t name_len;
+        char cap_name[128];
+        QETermStyle style;
+        int prio, start, end, ci, cj, k, len;
+
+        name = ts_query_capture_name_for_id(ts->highlights, capture.index,
+                                            &name_len);
+        len = min_int((int)name_len, (int)sizeof(cap_name) - 1);
+        memcpy(cap_name, name, len);
+        cap_name[len] = '\0';
+        ts_capture_style(cap_name, &style, &prio);
+        if (!style)
+            continue;
+
+        start = (int)ts_node_start_byte(capture.node);
+        end = (int)ts_node_end_byte(capture.node);
+        if (start < byte_start)
+            start = byte_start;
+        if (end > line_end)
+            end = line_end;
+        if (start >= end)
+            continue;
+
+        ci = ts_lower_bound(map, char_start, n, start);
+        cj = ts_lower_bound(map, char_start, n, end);
+        for (k = ci; k < cj; k++) {
+            if (prio >= ts->style_prio[k]) {
+                sbuf[k] = style;
+                ts->style_prio[k] = prio;
+            }
+        }
+    }
+    return 1;
+}
+
+static void ts_edit_callback(EditBuffer *b, void *opaque, int arg,
+                             enum LogOperation op, int offset, int size)
+{
+    TSBufferState *ts = opaque;
+
+    (void)b;
+    (void)arg;
+    (void)offset;
+    (void)size;
+
+    if (op == LOGOP_INSERT || op == LOGOP_DELETE || op == LOGOP_WRITE)
+        ts->dirty = 1;
+}
+
+static int ts_ensure_tree(TSBufferState *ts)
+{
+    TSReadContext read_ctx;
+    TSInput input;
+
+    if (!ts->ready)
+        return 0;
+    if (ts->tree && !ts->dirty)
+        return 1;
+
+    if (ts->tree) {
+        ts_tree_delete(ts->tree);
+        ts->tree = NULL;
+    }
+
+    memset(&read_ctx, 0, sizeof(read_ctx));
+    read_ctx.b = ts->base.b;
+    input.payload = &read_ctx;
+    input.read = ts_read;
+    input.encoding = TSInputEncodingUTF8;
+
+    ts->tree = ts_parser_parse(ts->parser, NULL, input);
+    if (!ts->tree) {
+        ts->ready = 0;
+        return 0;
+    }
+    ts->root = ts_tree_root_node(ts->tree);
+    ts->dirty = 0;
+    return 1;
+}
+
+int treesitter_colorize_is_stateless(EditState *s)
+{
+    TSBufferState *ts;
+
+    if (!s || !s->b || !s->mode)
+        return 0;
+    ts = qe_get_buffer_mode_data(s->b, s->mode, NULL);
+    return ts && ts->ready;
+}
+
+int treesitter_colorize_line(QEColorizeContext *cp,
+                             const char32_t *buf, int n,
+                             QETermStyle *sbuf, ModeDef *syn)
+{
+    TSBufferState *ts;
+
+    (void)syn;
+
+    if (!cp || !cp->s || !cp->b)
+        return 0;
+    ts = qe_get_buffer_mode_data(cp->b, cp->s->mode, NULL);
+    if (!ts || !ts->ready)
+        return 0;
+    if (!ts_ensure_tree(ts))
+        return 0;
+    return ts_apply_line(ts, cp, buf, n, sbuf);
+}
+
+#ifndef CONFIG_WIN32
+static int treesitter_mode_init(EditState *s, EditBuffer *b, int flags)
+{
+    TSBufferState *ts;
+    const char *grammar_path, *symbol_name, *query_path;
+    const char *env;
+    TSLanguageFunc language_func;
+    const TSLanguage *language;
+    TSParser *parser = NULL;
+    TSQuery *query = NULL;
+    TSQueryCursor *cursor = NULL;
+    void *handle = NULL;
+    char *query_source = NULL;
+    int query_size = 0;
+    uint32_t abi_version, error_offset = 0;
+    TSQueryError error_type = TSQueryErrorNone;
+
+    (void)flags;
+
+    if (!s || !b || !s->mode)
+        return -1;
+    ts = qe_get_buffer_mode_data(b, s->mode, NULL);
+    if (!ts)
+        return -1;
+    if (ts->tried)
+        return ts->ready ? 0 : -1;
+    ts->tried = 1;
+
+    if (!(b->flags & BF_UTF8) || b->eol_type == EOL_MAC)
+        return -1;
+
+    grammar_path = (env = getenv("QE_TREESITTER_GRAMMAR")) && *env
+                 ? env : s->mode->ts_grammar;
+    symbol_name = (env = getenv("QE_TREESITTER_SYMBOL")) && *env
+                ? env : s->mode->ts_symbol;
+    query_path = (env = getenv("QE_TREESITTER_HIGHLIGHTS")) && *env
+               ? env : s->mode->ts_highlight_query;
+
+    if (!grammar_path || !symbol_name || !query_path)
+        return -1;
+
+    handle = dlopen(grammar_path, RTLD_NOW | RTLD_LOCAL);
+    if (!handle)
+        return -1;
+
+    language_func = (TSLanguageFunc)dlsym(handle, symbol_name);
+    if (!language_func)
+        goto fail;
+
+    language = language_func();
+    abi_version = ts_language_abi_version(language);
+    if (abi_version < TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION
+    ||  abi_version > TREE_SITTER_LANGUAGE_VERSION)
+        goto fail;
+
+    parser = ts_parser_new();
+    if (!parser || !ts_parser_set_language(parser, language))
+        goto fail;
+
+    if (ts_load_query_source(s->qs, query_path, &query_source, &query_size) < 0)
+        goto fail;
+
+    query = ts_query_new(language, query_source, query_size,
+                         &error_offset, &error_type);
+    if (!query)
+        goto fail;
+
+    ts->regex_count = ts_query_string_count(query);
+#ifndef CONFIG_WIN32
+    if (ts->regex_count > 0) {
+        ts->regex_cache = qe_mallocz_array(regex_t, ts->regex_count);
+        ts->regex_valid = qe_mallocz_array(int, ts->regex_count);
+        ts->regex_tried = qe_mallocz_array(int, ts->regex_count);
+        if (!ts->regex_cache || !ts->regex_valid || !ts->regex_tried)
+            goto fail;
+    }
+#endif
+
+    cursor = ts_query_cursor_new();
+    if (!cursor)
+        goto fail;
+
+    ts->parser = parser;
+    ts->tree = NULL;
+    ts->highlights = query;
+    ts->cursor = cursor;
+    ts->language = language;
+    ts->grammar_handle = handle;
+    ts->dirty = 1;
+    ts->ready = 1;
+    ts->pred_match_id = (uint32_t)-1;
+    eb_add_callback(b, ts_edit_callback, ts, 0);
+    qe_free(&query_source);
+    return 0;
+
+fail:
+    qe_free(&query_source);
+#ifndef CONFIG_WIN32
+    if (ts->regex_cache && ts->regex_valid) {
+        uint32_t i;
+        for (i = 0; i < ts->regex_count; i++) {
+            if (ts->regex_valid[i])
+                regfree(&ts->regex_cache[i]);
+        }
+    }
+    qe_free(&ts->regex_cache);
+    qe_free(&ts->regex_valid);
+    qe_free(&ts->regex_tried);
+#endif
+    ts->regex_count = 0;
+    if (cursor)
+        ts_query_cursor_delete(cursor);
+    if (query)
+        ts_query_delete(query);
+    if (parser)
+        ts_parser_delete(parser);
+    if (handle)
+        dlclose(handle);
+    return -1;
+}
+#else
+static int treesitter_mode_init(EditState *s, EditBuffer *b, int flags)
+{
+    (void)s;
+    (void)b;
+    (void)flags;
+    return -1;
+}
+#endif
+
+static void treesitter_mode_free(EditBuffer *b, void *state)
+{
+    TSBufferState *ts = state;
+
+    if (!ts)
+        return;
+    eb_free_callback(b, ts_edit_callback, ts);
+    if (ts->cursor)
+        ts_query_cursor_delete(ts->cursor);
+    if (ts->highlights)
+        ts_query_delete(ts->highlights);
+    if (ts->tree)
+        ts_tree_delete(ts->tree);
+    if (ts->parser)
+        ts_parser_delete(ts->parser);
+#ifndef CONFIG_WIN32
+    if (ts->grammar_handle)
+        dlclose(ts->grammar_handle);
+    if (ts->regex_cache && ts->regex_valid) {
+        uint32_t i;
+        for (i = 0; i < ts->regex_count; i++) {
+            if (ts->regex_valid[i])
+                regfree(&ts->regex_cache[i]);
+        }
+    }
+    qe_free(&ts->regex_cache);
+    qe_free(&ts->regex_valid);
+    qe_free(&ts->regex_tried);
+#endif
+    qe_free(&ts->pred_text);
+    qe_free(&ts->byte_map);
+    qe_free(&ts->style_prio);
+}
+
+void treesitter_setup_mode(ModeDef *mode)
+{
+    if (!mode || !mode->ts_grammar || !mode->ts_symbol
+    ||  !mode->ts_highlight_query)
+        return;
+    mode->buffer_instance_size = sizeof(TSBufferState);
+    mode->mode_init = treesitter_mode_init;
+    mode->mode_free = treesitter_mode_free;
 }
 
 static void do_tree_sitter_dump(EditState *s)

@@ -26,6 +26,9 @@
 #include "qe.h"
 #include "unicode_join.h"
 #include "variables.h"
+#ifdef CONFIG_TREESITTER
+#include "treesitter.h"
+#endif
 
 #ifdef CONFIG_DLL
 #include <dlfcn.h>
@@ -5170,6 +5173,11 @@ static int syntax_get_colorized_line(QEColorizeContext *cp,
     EditState *s = cp->s;
     EditBuffer *b = cp->b;
     int i, len, line, n, col, bom;
+    int stateless = 0;
+
+#ifdef CONFIG_TREESITTER
+    stateless = treesitter_colorize_is_stateless(s);
+#endif
 
     /* invalidate cache if needed */
     if (s->colorize_max_valid_offset != INT_MAX) {
@@ -5195,7 +5203,7 @@ static int syntax_get_colorized_line(QEColorizeContext *cp,
     }
 
     /* propagate state if needed */
-    if (line_num >= s->colorize_nb_valid_lines) {
+    if (!stateless && line_num >= s->colorize_nb_valid_lines) {
         if (s->colorize_nb_valid_lines == 0) {
             s->colorize_states[0] = 0; /* initial state : zero */
             s->colorize_nb_valid_lines = 1;
@@ -5218,7 +5226,7 @@ static int syntax_get_colorized_line(QEColorizeContext *cp,
     }
 
     /* compute line color */
-    cp->colorize_state = s->colorize_states[line_num];
+    cp->colorize_state = stateless ? 0 : s->colorize_states[line_num];
     cp->state_only = 0;
     cp->offset = offset;
     len = cp_get_line(cp, offset, offsetp);
@@ -5247,7 +5255,7 @@ static int syntax_get_colorized_line(QEColorizeContext *cp,
     s->colorize_states[line_num + 1] = cp->colorize_state;
 
     /* Extend valid area */
-    if (s->colorize_nb_valid_lines < line_num + 2)
+    if (!stateless && s->colorize_nb_valid_lines < line_num + 2)
         s->colorize_nb_valid_lines = line_num + 2;
 
     /* Combine with buffer styles on restricted range */

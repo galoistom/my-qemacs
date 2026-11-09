@@ -901,6 +901,11 @@ struct ModeDef {
     int auto_indent;
     int default_wrap;
     QETermStyle default_style;
+#ifdef CONFIG_TREESITTER
+    const char *ts_grammar;         /* grammar shared library name */
+    const char *ts_symbol;          /* tree_sitter_<lang> symbol */
+    const char *ts_highlight_query; /* highlights.scm resource name */
+#endif
 
     /* common functions are defined here */
     /* TODO: Should have single move function with move type and argument */

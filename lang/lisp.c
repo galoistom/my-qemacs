@@ -23,6 +23,9 @@
  */
 
 #include "qe.h"
+#ifdef CONFIG_TREESITTER
+#include "treesitter.h"
+#endif
 
 /* TODO: lisp-indent = 2 */
 
@@ -339,6 +342,12 @@ static void lisp_colorize_line(QEColorizeContext *cp,
     int mode_flags = syn->colorize_flags;
     char kbuf[64];
 
+#ifdef CONFIG_TREESITTER
+    if ((mode_flags & LISP_LANG_RACKET)
+    &&  treesitter_colorize_line(cp, str, n, sbuf, syn))
+        return;
+#endif
+
     level = colstate & IN_LISP_LEVEL;
     head = (colstate & IN_LISP_HEAD) != 0;
     was_head = head;
@@ -629,6 +638,11 @@ static ModeDef racket_mode = {
     .types = lisp_types,
     .colorize_func = lisp_colorize_line,
     .colorize_flags = LISP_LANG_RACKET,
+#ifdef CONFIG_TREESITTER
+    .ts_grammar = "libtree-sitter-racket.so",
+    .ts_symbol = "tree_sitter_racket",
+    .ts_highlight_query = "tree-sitter/queries/racket/highlights.scm",
+#endif
     .fallback = &lisp_mode,
 };
 
@@ -935,6 +949,9 @@ static int lisp_init(QEmacsState *qs)
     qe_register_mode(qs, &elisp_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &scheme_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &racket_mode, MODEF_SYNTAX);
+#ifdef CONFIG_TREESITTER
+    treesitter_setup_mode(&racket_mode);
+#endif
     qe_register_mode(qs, &clojure_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &sandbox_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &xaos_mode, MODEF_SYNTAX);

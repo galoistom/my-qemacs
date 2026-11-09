@@ -312,7 +312,7 @@ endif	# TARGET_TINY
 SRCS:= $(OBJS:.o=.c)
 
 DEPENDS:= qe.h config.h config.mak charset.h color.h cutils.h display.h \
-	qestyles.h unicode_join.h util.h variables.h \
+	qestyles.h unicode_join.h util.h variables.h treesitter.h \
 	wcwidth.h lang/clang.h
 
 DEPENDS:= $(addprefix $(DEPTH)/, $(DEPENDS))
@@ -636,6 +636,11 @@ ifdef CONFIG_FFMPEG
 endif
 	$(INSTALL) -m 644 kmaps ligatures $(DESTDIR)$(datadir)/qe
 	$(INSTALL) -m 644 qe.1 $(DESTDIR)$(mandir)/man1
+ifdef CONFIG_TREESITTER
+	$(INSTALL) -m 755 -d $(DESTDIR)$(datadir)/qe/tree-sitter/queries/racket
+	$(INSTALL) -m 644 tree-sitter/queries/racket/highlights.scm \
+		$(DESTDIR)$(datadir)/qe/tree-sitter/queries/racket
+endif
 ifdef CONFIG_HTML
 	$(INSTALL) -m 755 -s html2png$(EXE) $(DESTDIR)$(prefix)/bin
 endif
@@ -649,6 +654,7 @@ uninstall:
 	      $(DESTDIR)$(mandir)/man1/qe.1          \
 	      $(DESTDIR)$(datadir)/qe/kmaps          \
 	      $(DESTDIR)$(datadir)/qe/ligatures      \
+	      $(DESTDIR)$(datadir)/qe/tree-sitter/queries/racket/highlights.scm \
 	      $(DESTDIR)$(prefix)/bin/html2png$(EXE)
 
 rebuild:
