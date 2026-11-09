@@ -1,0 +1,197 @@
+#!/bin/sh
+#
+# Build and install a tree-sitter grammar for QEmacs.
+#
+# The grammar is installed under ~/.qe/tree-sitter so that QEmacs can
+# find it without setting QE_TREESITTER_GRAMMAR.
+#
+# Usage:
+#   tree-sitter-install [options] LANGUAGE
+#
+# Options:
+#   --repo OWNER/REPO or URL   grammar repository
+#   --symbol NAME              tree_sitter_<name> entry point
+#   --query FILE               highlights.scm path
+#   --dest DIR                 installation directory
+#   --force                    rebuild an existing cached grammar
+#   --list                     list built-in language names
+#
+# Examples:
+#   tree-sitter-install c
+#   tree-sitter-install python
+#   tree-sitter-install racket
+#   tree-sitter-install --repo 6cdh/tree-sitter-scheme scheme
+#
+
+set -eu
+
+usage() {
+    sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+CC=${CC:-cc}
+CXX=${CXX:-c++}
+CFLAGS=${CFLAGS:--O2}
+CXXFLAGS=${CXXFLAGS:--O2}
+DEST=${QE_TREESITTER_DIR:-"$HOME/.qe/tree-sitter"}
+CACHE=${QE_TREESITTER_CACHE:-"$HOME/.cache/qe/tree-sitter"}
+
+lang=
+repo=
+symbol=
+query=
+force=no
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --repo)
+        [ $# -ge 2 ] || { echo "$1 requires an argument" >&2; exit 1; }
+        repo=$2
+        shift 2
+        ;;
+    --symbol)
+        [ $# -ge 2 ] || { echo "$1 requires an argument" >&2; exit 1; }
+        symbol=$2
+        shift 2
+        ;;
+    --query)
+        [ $# -ge 2 ] || { echo "$1 requires an argument" >&2; exit 1; }
+        query=$2
+        shift 2
+        ;;
+    --dest)
+        [ $# -ge 2 ] || { echo "$1 requires an argument" >&2; exit 1; }
+        DEST=$2
+        shift 2
+        ;;
+    --force)
+        force=yes
+        shift
+        ;;
+    --list)
+        echo "Built-in languages: c python racket rust"
+        exit 0
+        ;;
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    -*)
+        echo "unknown option: $1" >&2
+        usage >&2
+        exit 1
+        ;;
+    *)
+        [ -z "$lang" ] || { echo "only one language may be specified" >&2; exit 1; }
+        lang=$1
+        shift
+        ;;
+    esac
+done
+
+[ -n "$lang" ] || { usage >&2; exit 1; }
+
+# If the language was given as owner/repo, derive the language name.
+case "$lang" in
+*/*)
+    [ -n "$repo" ] || repo=$lang
+    lang=${lang##*/}
+    lang=${lang#tree-sitter-}
+    ;;
+esac
+
+case "$lang" in
+c)      [ -n "$repo" ] || repo=tree-sitter/tree-sitter-c ;;
+python) [ -n "$repo" ] || repo=tree-sitter/tree-sitter-python ;;
+racket) [ -n "$repo" ] || repo=6cdh/tree-sitter-racket ;;
+rust)   [ -n "$repo" ] || repo=tree-sitter/tree-sitter-rust ;;
+*)      [ -n "$repo" ] || repo="tree-sitter/tree-sitter-$lang" ;;
+esac
+
+if [ -z "$symbol" ]; then
+    sym=$(printf '%s' "$lang" | tr '-' '_')
+    symbol="tree_sitter_$sym"
+fi
+
+command -v git >/dev/null 2>&1 || {
+    echo "tree-sitter-install: git is required" >&2
+    exit 1
+}
+command -v "$CC" >/dev/null 2>&1 || {
+    echo "tree-sitter-install: C compiler '$CC' not found" >&2
+    exit 1
+}
+
+case "$repo" in
+http://*|https://*|git://*|ssh://*|git@*) url=$repo ;;
+*) url="https://github.com/$repo.git" ;;
+esac
+
+mkdir -p "$CACHE" "$DEST" "$DEST/queries/$lang"
+
+src=$CACHE/$lang
+if [ "$force" = yes ]; then
+    rm -rf "$src"
+fi
+if [ ! -d "$src/.git" ]; then
+    echo "Cloning $url"
+    rm -rf "$src"
+    git clone --depth 1 "$url" "$src"
+else
+    echo "Using cached grammar in $src"
+fi
+
+[ -f "$src/src/parser.c" ] || {
+    echo "tree-sitter-install: $src/src/parser.c not found" >&2
+    exit 1
+}
+
+build=$src/.qebuild
+rm -rf "$build"
+mkdir -p "$build"
+
+echo "Compiling $(basename "$src")"
+"$CC" $CFLAGS -fPIC -I"$src/src" -c "$src/src/parser.c" -o "$build/parser.o"
+objs=$build/parser.o
+linker=$CC
+
+if [ -f "$src/src/scanner.c" ]; then
+    "$CC" $CFLAGS -fPIC -I"$src/src" -c "$src/src/scanner.c" -o "$build/scanner.o"
+    objs="$objs $build/scanner.o"
+fi
+if [ -f "$src/src/scanner.cc" ]; then
+    command -v "$CXX" >/dev/null 2>&1 || {
+        echo "tree-sitter-install: C++ compiler '$CXX' not found" >&2
+        exit 1
+    }
+    "$CXX" $CXXFLAGS -fPIC -I"$src/src" -c "$src/src/scanner.cc" -o "$build/scanner.o"
+    objs="$objs $build/scanner.o"
+    linker=$CXX
+fi
+
+case "$(uname -s)" in
+Darwin) shared=-dynamiclib ;;
+*)      shared=-shared ;;
+esac
+
+out=$DEST/libtree-sitter-$lang.so
+"$linker" $shared -o "$out" $objs
+echo "Installed grammar: $out"
+
+if [ -z "$query" ]; then
+    if [ -f "$src/queries/highlights.scm" ]; then
+        query=$src/queries/highlights.scm
+    fi
+fi
+if [ -n "$query" ] && [ -f "$query" ]; then
+    mkdir -p "$DEST/queries/$lang"
+    cp "$query" "$DEST/queries/$lang/highlights.scm"
+    echo "Installed query:   $DEST/queries/$lang/highlights.scm"
+else
+    echo "Warning: no highlights.scm found; syntax tree loading will work,"
+    echo "         but highlighting will fall back to the mode colorizer." >&2
+fi
+
+echo
+echo "In QEmacs, run:  M-x tree-sitter-load RET $lang"
+echo "or open a file whose mode is already configured for $lang."

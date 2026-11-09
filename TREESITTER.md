@@ -31,9 +31,28 @@ make
 Use `--disable-treesitter` to build without it.  The tiny `tqe` build
 does not include tree-sitter support.
 
+## Installing a grammar
+
+The helper script installs a grammar and its highlight query under
+`~/.qe/tree-sitter`:
+
+```sh
+tools/tree-sitter-install c
+tools/tree-sitter-install python
+tools/tree-sitter-install racket
+tools/tree-sitter-install rust
+```
+
+It requires `git` and a C compiler.  Use `--repo`, `--symbol` and
+`--query` for grammars that are not in the built-in list.  After
+installation, `M-x tree-sitter-load RET c` enables the grammar for the
+current mode.  This changes the mode mapping, so it affects all buffers
+using that mode.  Modes with built-in mappings (C, Python, Racket,
+Rust) use their grammar automatically.
+
 ## Racket grammar
 
-Build a shared grammar library, for example:
+Build a shared grammar library manually, for example:
 
 ```sh
 git clone --depth 1 https://github.com/6cdh/tree-sitter-racket.git

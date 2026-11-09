@@ -918,6 +918,70 @@ done:
 #endif
 }
 
+static void do_tree_sitter_load(EditState *s, const char *language)
+{
+    char name[64], symbol[64], grammar[MAX_FILENAME_SIZE];
+    char query[MAX_FILENAME_SIZE];
+    ModeDef *mode = s->mode;
+    TSBufferState *ts;
+    int i, len;
+
+    if (!language || !*language) {
+        put_error(s, "tree-sitter: no language specified");
+        return;
+    }
+
+    /* trim leading and trailing blanks and lowercase the language name */
+    while (*language == ' ' || *language == '\t')
+        language++;
+    len = strlen(language);
+    while (len > 0 && (language[len - 1] == ' ' || language[len - 1] == '\t'))
+        len--;
+    if (len <= 0 || len >= (int)sizeof(name)) {
+        put_error(s, "tree-sitter: invalid language name");
+        return;
+    }
+    memcpy(name, language, len);
+    name[len] = '\0';
+    qe_strtolower(name, sizeof(name), name);
+
+    len = snprintf(symbol, sizeof(symbol), "tree_sitter_");
+    for (i = 0; name[i] && len < (int)sizeof(symbol) - 1; i++)
+        symbol[len++] = name[i] == '-' ? '_' : name[i];
+    symbol[len] = '\0';
+
+    snprintf(grammar, sizeof(grammar), "libtree-sitter-%s.so", name);
+    snprintf(query, sizeof(query), "tree-sitter/queries/%s/highlights.scm",
+             name);
+
+    mode->ts_grammar = qe_strdup(grammar);
+    mode->ts_symbol = qe_strdup(symbol);
+    mode->ts_highlight_query = qe_strdup(query);
+    treesitter_setup_mode(mode);
+
+    ts = qe_get_buffer_mode_data(s->b, mode, NULL);
+    if (ts)
+        qe_free_mode_data((QEModeData *)ts);
+
+    if (!qe_get_buffer_mode_data(s->b, mode, NULL)
+    &&  !qe_create_buffer_mode_data(s->b, mode)) {
+        put_error(s, "tree-sitter: cannot allocate mode data");
+        return;
+    }
+    if (mode->mode_init && mode->mode_init(s, s->b, 0) < 0) {
+        put_error(s, "tree-sitter: cannot load grammar or query for '%s' "
+                  "(run tools/tree-sitter-install %s, or set "
+                  "QE_TREESITTER_GRAMMAR)", name, name);
+        return;
+    }
+
+    set_colorize_mode(s, mode);
+    s->qs->complete_refresh = 1;
+    do_refresh(s);
+    put_status(s, "tree-sitter: %s highlighting enabled for %s",
+               name, mode->name);
+}
+
 static const CmdDef treesitter_commands[] = {
     CMD2( "tree-sitter-dump", "",
           "Parse the current buffer with tree-sitter and show the syntax tree",
@@ -925,6 +989,10 @@ static const CmdDef treesitter_commands[] = {
     CMD2( "tree-sitter-parse", "",
           "Parse the current buffer with tree-sitter and show the syntax tree",
           do_tree_sitter_dump, ES, "")
+    CMD2( "tree-sitter-load", "",
+          "Load tree-sitter highlighting for the current mode",
+          do_tree_sitter_load, ESs,
+          "s{Tree-sitter language: }")
 };
 
 static int treesitter_init(QEmacsState *qs)

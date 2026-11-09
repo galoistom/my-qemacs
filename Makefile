@@ -637,6 +637,8 @@ endif
 	$(INSTALL) -m 644 kmaps ligatures $(DESTDIR)$(datadir)/qe
 	$(INSTALL) -m 644 qe.1 $(DESTDIR)$(mandir)/man1
 ifdef CONFIG_TREESITTER
+	$(INSTALL) -m 755 tools/tree-sitter-install \
+		$(DESTDIR)$(prefix)/bin/tree-sitter-install
 	for lang in c python racket rust; do \
 		$(INSTALL) -m 755 -d $(DESTDIR)$(datadir)/qe/tree-sitter/queries/$$lang; \
 		$(INSTALL) -m 644 tree-sitter/queries/$$lang/highlights.scm \
@@ -657,6 +659,7 @@ uninstall:
 	      $(DESTDIR)$(datadir)/qe/kmaps          \
 	      $(DESTDIR)$(datadir)/qe/ligatures      \
 	      $(DESTDIR)$(datadir)/qe/tree-sitter/queries/*/highlights.scm \
+	      $(DESTDIR)$(prefix)/bin/tree-sitter-install \
 	      $(DESTDIR)$(prefix)/bin/html2png$(EXE)
 
 rebuild:
