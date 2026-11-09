@@ -5246,7 +5246,13 @@ static int syntax_get_colorized_line(QEColorizeContext *cp,
     cp->combine_stop = len + 1 - bom;
     cp->cur_pos -= bom;
     cp->mode_flags = s->colorize_mode->flags;
-    cp_colorize_line(cp, cp->buf, bom, len, cp->sbuf, s->colorize_mode);
+#ifdef CONFIG_TREESITTER
+    if (!treesitter_colorize_line(cp, cp->buf, len, cp->sbuf,
+                                  s->colorize_mode))
+#endif
+    {
+        cp_colorize_line(cp, cp->buf, bom, len, cp->sbuf, s->colorize_mode);
+    }
     cp->cur_pos += bom;
     /* buf[len] has char '\0' but may hold style, force buf ending */
     //cp->buf[len + 1] = 0;

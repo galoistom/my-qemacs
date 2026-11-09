@@ -342,12 +342,6 @@ static void lisp_colorize_line(QEColorizeContext *cp,
     int mode_flags = syn->colorize_flags;
     char kbuf[64];
 
-#ifdef CONFIG_TREESITTER
-    if ((mode_flags & LISP_LANG_RACKET)
-    &&  treesitter_colorize_line(cp, str, n, sbuf, syn))
-        return;
-#endif
-
     level = colstate & IN_LISP_LEVEL;
     head = (colstate & IN_LISP_HEAD) != 0;
     was_head = head;

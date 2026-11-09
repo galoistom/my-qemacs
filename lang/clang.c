@@ -25,6 +25,9 @@
 
 #include "qe.h"
 #include "clang.h"
+#ifdef CONFIG_TREESITTER
+#include "treesitter.h"
+#endif
 
 /* C mode options */
 #define CLANG_C_TYPES     0x00080   /* add C types to syn->types list */
@@ -1522,6 +1525,11 @@ ModeDef c_mode = {
     .types = "", //c_types,
     .indent_func = c_indent_line,
     .auto_indent = 1,
+#ifdef CONFIG_TREESITTER
+    .ts_grammar = "libtree-sitter-c.so",
+    .ts_symbol = "tree_sitter_c",
+    .ts_highlight_query = "tree-sitter/queries/c/highlights.scm",
+#endif
 };
 
 /* XXX: support Yacc / Bison syntax extensions */
@@ -4824,6 +4832,9 @@ static ModeDef c3_mode = {
 static int c_init(QEmacsState *qs)
 {
     qe_register_mode(qs, &c_mode, MODEF_SYNTAX);
+#ifdef CONFIG_TREESITTER
+    treesitter_setup_mode(&c_mode);
+#endif
     qe_register_commands(qs, &c_mode, c_commands, countof(c_commands));
     qe_register_mode(qs, &cpp_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &js_mode, MODEF_SYNTAX);

@@ -23,6 +23,9 @@
  */
 
 #include "qe.h"
+#ifdef CONFIG_TREESITTER
+#include "treesitter.h"
+#endif
 
 /*---------------- Python coloring ----------------*/
 
@@ -350,6 +353,11 @@ static ModeDef python_mode = {
     .keywords = python_keywords,
     .colorize_func = python_colorize_line,
     .colorize_flags = PYTHON_PYTHON,
+#ifdef CONFIG_TREESITTER
+    .ts_grammar = "libtree-sitter-python.so",
+    .ts_symbol = "tree_sitter_python",
+    .ts_highlight_query = "tree-sitter/queries/python/highlights.scm",
+#endif
 };
 
 /*---- Rapidscrypt: a Python-like syntax ----*/
@@ -473,6 +481,9 @@ static ModeDef lobster_mode = {
 static int python_init(QEmacsState *qs)
 {
     qe_register_mode(qs, &python_mode, MODEF_SYNTAX);
+#ifdef CONFIG_TREESITTER
+    treesitter_setup_mode(&python_mode);
+#endif
     qe_register_mode(qs, &rapydscript_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &bazel_mode, MODEF_SYNTAX);
     qe_register_mode(qs, &mojo_mode, MODEF_SYNTAX);

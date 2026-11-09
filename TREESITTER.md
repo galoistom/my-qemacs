@@ -3,12 +3,18 @@
 QEmacs can optionally use tree-sitter for syntax parsing and
 highlighting.
 
-## Phase 1: Racket highlighting
+## Phase 1: syntax highlighting
 
-When built with tree-sitter support, the Racket mode uses the
-`tree-sitter-racket` grammar and its `highlights.scm` query if both are
-available.  The regular Racket colorizer is used as a fallback when the
-grammar or query cannot be loaded.
+When built with tree-sitter support, the following modes use a
+tree-sitter grammar and `highlights.scm` query when both are available:
+
+- Racket
+- C
+- Python
+- Rust
+
+The regular mode colorizer is used as a fallback when the grammar or
+query cannot be loaded.
 
 The gutter/line-number and other editor features are independent of
 tree-sitter.
@@ -59,6 +65,29 @@ error count, buffer coverage and the first top-level children.
 The grammar symbol defaults to `tree_sitter_racket`.  For another
 grammar, set `QE_TREESITTER_SYMBOL` accordingly.
 
+## Grammar lookup
+
+Grammar shared libraries are searched in this order:
+
+1. `QE_TREESITTER_GRAMMAR` environment variable
+2. `~/.qe/tree-sitter/`
+3. the `QEPATH` resource path
+4. the current directory
+5. the system dynamic loader path
+
+For the built-in modes, the default names are:
+
+```text
+libtree-sitter-c.so       -> tree_sitter_c
+libtree-sitter-python.so  -> tree_sitter_python
+libtree-sitter-racket.so  -> tree_sitter_racket
+libtree-sitter-rust.so    -> tree_sitter_rust
+```
+
+The corresponding queries are installed under
+`$(datadir)/qe/tree-sitter/queries/<language>/highlights.scm` or can be
+placed in `~/.qe/tree-sitter/queries/<language>/highlights.scm`.
+
 ## Phase 1 limitations
 
 - Only UTF-8 buffers with Unix or DOS line endings are supported.
@@ -67,5 +96,5 @@ grammar, set `QE_TREESITTER_SYMBOL` accordingly.
   regex API on Unix.  Other predicates are ignored for now.
 - The buffer is reparsed in full after edits.  Incremental parsing with
   `ts_tree_edit()` is planned for Phase 2.
-- Grammar loading is still controlled by environment variables; a
-  proper configuration interface is planned for Phase 3.
+- Grammar installation is still file-based (`~/.qe/tree-sitter` or
+  `QEPATH`); an installer command is planned for a later phase.

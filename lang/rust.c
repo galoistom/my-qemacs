@@ -24,6 +24,9 @@
 
 #include "qe.h"
 #include "clang.h"
+#ifdef CONFIG_TREESITTER
+#include "treesitter.h"
+#endif
 
 /* XXX: should handle :: */
 
@@ -276,11 +279,19 @@ static ModeDef rust_mode = {
     .indent_func = c_indent_line,
     .auto_indent = 1,
     .fallback = &c_mode,
+#ifdef CONFIG_TREESITTER
+    .ts_grammar = "libtree-sitter-rust.so",
+    .ts_symbol = "tree_sitter_rust",
+    .ts_highlight_query = "tree-sitter/queries/rust/highlights.scm",
+#endif
 };
 
 static int rust_init(QEmacsState *qs)
 {
     qe_register_mode(qs, &rust_mode, MODEF_SYNTAX);
+#ifdef CONFIG_TREESITTER
+    treesitter_setup_mode(&rust_mode);
+#endif
     return 0;
 }
 

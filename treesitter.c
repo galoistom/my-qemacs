@@ -258,6 +258,26 @@ static void ts_capture_style(const char *name,
         style = QE_STYLE_TYPE;
         prio = 70;
     } else
+    if (strstart(name, "attribute", NULL)) {
+        style = QE_STYLE_PREPROCESS;
+        prio = 55;
+    } else
+    if (strstart(name, "constructor", NULL)) {
+        style = QE_STYLE_TYPE;
+        prio = 55;
+    } else
+    if (strstart(name, "property", NULL)) {
+        style = QE_STYLE_VARIABLE;
+        prio = 25;
+    } else
+    if (strstart(name, "label", NULL)) {
+        style = QE_STYLE_TYPE;
+        prio = 30;
+    } else
+    if (strstart(name, "embedded", NULL)) {
+        style = QE_STYLE_PREPROCESS;
+        prio = 50;
+    } else
     if (strequal(name, "variable.parameter")
     ||  strequal(name, "variable.builtin")) {
         style = QE_STYLE_TYPE;
