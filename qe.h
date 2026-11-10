@@ -1620,6 +1620,7 @@ void do_replace_string(EditState *s, const char *search_str,
 void do_search_string(EditState *s, const char *search_str, int dir);
 void do_refresh_complete(EditState *s);
 void do_kill_buffer(EditState *s, const char *bufname, int force);
+void do_kill_buffer_and_window(EditState *s, int argval);
 void switch_to_buffer(EditState *s, EditBuffer *b);
 
 /* text mode */

@@ -9184,10 +9184,32 @@ void do_not_modified(EditState *s, int argval)
     s->b->modified = (argval != NO_ARG);
 }
 
+typedef struct KillBufferConfirmData {
+    QEmacsState *qs;
+    EditBuffer *b;
+    QEModeData *md;
+    EditState *s;
+    int delete_window;
+} KillBufferConfirmData;
+
 static void kill_buffer_confirm_cb(void *opaque, char *reply, CompletionDef *completion)
 {
-    EditBuffer *b = opaque;
-    int yes_replied;
+    KillBufferConfirmData *kd = opaque;
+    QEmacsState *qs;
+    EditBuffer *b;
+    EditState *s;
+    int delete_window, yes_replied;
+
+    if (!kd) {
+        qe_free(&reply);
+        return;
+    }
+
+    qs = kd->qs;
+    b = kd->b;
+    s = kd->s;
+    delete_window = kd->delete_window;
+    qe_free(&kd);
 
     if (!reply)
         return;
@@ -9195,13 +9217,31 @@ static void kill_buffer_confirm_cb(void *opaque, char *reply, CompletionDef *com
     qe_free(&reply);
     if (!yes_replied)
         return;
-    qe_kill_buffer(b->qs, b);
+
+    qe_kill_buffer(qs, b);
+    if (delete_window && qe_check_window(qs, &s)) {
+        do_delete_window(s, 0);
+    }
 }
 
 static void kill_process_confirm_cb(void *opaque, char *reply, CompletionDef *completion)
 {
-    QEModeData *md = opaque;
-    int yes_replied;
+    KillBufferConfirmData *kd = opaque;
+    QEmacsState *qs;
+    QEModeData *md;
+    EditState *s;
+    int delete_window, yes_replied;
+
+    if (!kd) {
+        qe_free(&reply);
+        return;
+    }
+
+    qs = kd->qs;
+    md = kd->md;
+    s = kd->s;
+    delete_window = kd->delete_window;
+    qe_free(&kd);
 
     if (!reply)
         return;
@@ -9211,10 +9251,13 @@ static void kill_process_confirm_cb(void *opaque, char *reply, CompletionDef *co
         return;
 
     md->mode->mode_free(md->b, md);
-    qe_kill_buffer(md->qs, md->b);
+    qe_kill_buffer(qs, md->b);
+    if (delete_window && qe_check_window(qs, &s)) {
+        do_delete_window(s, 0);
+    }
 }
 
-void do_kill_buffer(EditState *s, const char *bufname, int force)
+static void do_kill_buffer_opt(EditState *s, const char *bufname, int force, int delete_window)
 {
     QEmacsState *qs = s->qs;
     char buf[1024];
@@ -9231,25 +9274,55 @@ void do_kill_buffer(EditState *s, const char *bufname, int force)
         m = qe_find_mode(qs, "shell", 0);
         if (m && m->mode_probe(m, &probe_data)) {
             QEModeData *md = qe_get_buffer_mode_data(b, m, NULL);
+            KillBufferConfirmData *kd = qe_mallocz(KillBufferConfirmData);
+            if (!kd)
+                return;
+            kd->qs = qs;
+            kd->b = b;
+            kd->md = md;
+            kd->s = s;
+            kd->delete_window = delete_window;
             snprintf(buf, sizeof(buf),
                      "A %s process is running; kill it? (yes or no) ",
                      s->caption ? s->caption : "shell");
             minibuffer_edit(s, NULL, buf, NULL, NULL,
-                            kill_process_confirm_cb, md);
+                            kill_process_confirm_cb, kd);
         } else {
             /* if modified and associated to a filename, then ask */
             if (!force && b->modified
             &&  !(b->flags & (BF_DIRED | BF_SHELL)) && b->filename[0] != '\0') {
+                KillBufferConfirmData *kd = qe_mallocz(KillBufferConfirmData);
+                if (!kd)
+                    return;
+                kd->qs = qs;
+                kd->b = b;
+                kd->s = s;
+                kd->delete_window = delete_window;
                 qe_stop_macro(qs);
                 snprintf(buf, sizeof(buf),
                          "Buffer %s modified; kill anyway? (yes or no) ", bufname);
                 minibuffer_edit(s, NULL, buf, NULL, NULL,
-                                kill_buffer_confirm_cb, b);
+                                kill_buffer_confirm_cb, kd);
             } else {
                 qe_kill_buffer(qs, b);
+                if (delete_window && qe_check_window(qs, &s)) {
+                    do_delete_window(s, 0);
+                }
             }
         }
     }
+}
+
+void do_kill_buffer(EditState *s, const char *bufname, int force)
+{
+    do_kill_buffer_opt(s, bufname, force, 0);
+}
+
+void do_kill_buffer_and_window(EditState *s, int argval)
+{
+    if (!s || !s->b || (s->flags & WF_MINIBUF))
+        return;
+    do_kill_buffer_opt(s, s->b->name, (argval != NO_ARG), 1);
 }
 
 void qe_kill_buffer(QEmacsState *qs, EditBuffer *b)
@@ -12115,11 +12188,14 @@ static const CmdDef basic_commands[] = {
           "Change the buffer attached to the current window",
           do_switch_to_buffer, ESs,
           "#" "s{Switch to buffer: }[buffer]|buffer|")
-    CMD3( "kill-buffer", "C-j k, C-c w d",
+    CMD3( "kill-buffer", "C-j k, C-x k",
           "Remove a named buffer",
           do_kill_buffer, ESsi,
           "s{Kill buffer: }[buffer]|buffer|"
           "v", 0)
+    CMD2( "kill-buffer-and-window", "C-c w d, C-x 4 0",
+          "Kill current buffer and delete its window",
+          do_kill_buffer_and_window, ESi, "P")
     CMD2( "next-buffer", "C-j C-right",
           "Switch to the next buffer",
           do_buffer_navigation, ESi, "#" "p")
