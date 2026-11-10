@@ -1895,12 +1895,19 @@ int do_delete_selection(EditState *s)
 static const char pair_open_chars[] = "([{\"";
 static const char pair_close_chars[] = ")]}\"";
 
+static int is_compile_mode(const ModeDef *m)
+{
+    return m && (strequal(m->name, "compilation")
+             ||  strequal(m->name, "compile")
+             ||  (m->alt_name && (!strcmp(m->alt_name, "compile") || !strcmp(m->alt_name, "compilation"))));
+}
+
 static int auto_pair_enabled(EditState *s)
 {
     return s->qs->auto_pair
         && !s->overwrite
         && !(s->flags & (WF_MINIBUF | WF_POPUP))
-        && (s->mode->flags & MODEF_SYNTAX || s->mode == &text_mode)
+        && (s->mode->flags & MODEF_SYNTAX || s->mode == &text_mode || is_compile_mode(s->mode))
         && s->mode->write_char == text_write_char;
 }
 
@@ -12119,7 +12126,7 @@ static const CmdDef basic_commands[] = {
     CMD2( "previous-buffer", "C-j C-left",
           "Switch to the previous buffer",
           do_buffer_navigation, ESi, "#" "q")
-    CMD0( "toggle-read-only", "C-j C-q, C-c %",
+    CMD0( "toggle-read-only", "C-j C-q, C-c %, C-x C-q",
           "Toggle the read-only flag of the current buffer",
           do_toggle_read_only)
     CMD2( "not-modified", "M-~, C-c ~",
@@ -12258,7 +12265,7 @@ static const CmdDef basic_commands[] = {
     /*---------------- Window handling ----------------*/
 
     /* should merge these functions */
-    CMD2( "other-window", "C-j o",
+    CMD2( "other-window", "C-j o, C-x o",
           "Move the focus to another window",
           do_other_window, ESi, "#" "p")
     CMD2( "next-window", "C-j n",

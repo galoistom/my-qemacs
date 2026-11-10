@@ -4626,8 +4626,19 @@ static const CmdDef shell_commands[] = {
           do_shell_transpose, ESi, "*" "v", CMD_TRANSPOSE_WORDS)
 };
 
+static void do_compilation_mode(EditState *s)
+{
+    edit_set_mode(s, &compilation_mode);
+}
+
 /* shell global commands */
 static const CmdDef shell_global_commands[] = {
+    CMD0( "compilation-mode", "",
+          "Select compilation mode",
+          do_compilation_mode)
+    CMD0( "compile-mode", "",
+          "Select compilation mode",
+          do_compilation_mode)
     CMD2( "shell", "C-x RET RET, C-c LF LF, C-c t",
           "Start a shell buffer or move to the last shell buffer used",
           do_shell, ESi, "#" "p")
@@ -4813,23 +4824,85 @@ static void do_goto_error(EditState *s)
     }
 }
 
+static void do_compilation_recompile(EditState *s)
+{
+    if (s->b->flags & BF_READONLY)
+        do_recompile(s);
+    else
+        do_char(s, 'g', NO_ARG);
+}
+
+static void do_compilation_goto_error(EditState *s)
+{
+    if (s->b->flags & BF_READONLY)
+        do_goto_error(s);
+    else
+        do_newline(s);
+}
+
+static void do_compilation_space(EditState *s, int key, int argval)
+{
+    if (s->b->flags & BF_READONLY)
+        do_scroll_up_down(s, 1);
+    else
+        do_char(s, key, argval);
+}
+
+static void do_compilation_backspace(EditState *s, int argval)
+{
+    if (s->b->flags & BF_READONLY)
+        do_scroll_up_down(s, -1);
+    else
+        do_backspace(s, argval);
+}
+
+static void do_compilation_next_error(EditState *s, int argval)
+{
+    if (s->b->flags & BF_READONLY)
+        do_next_error(s, argval, +1);
+    else
+        do_char(s, 'n', argval);
+}
+
+static void do_compilation_previous_error(EditState *s, int argval)
+{
+    if (s->b->flags & BF_READONLY)
+        do_next_error(s, argval, -1);
+    else
+        do_char(s, 'p', argval);
+}
+
 static const CmdDef compilation_commands[] = {
     CMD0( "recompile", "g",
           "Re-run the last compiler command",
-          do_recompile)
+          do_compilation_recompile)
     CMD0( "goto-error", "RET, LF", // XXX: mouse click ?
           "Move to the error matching the current error message at point",
-          do_goto_error)
+          do_compilation_goto_error)
     CMD0( "kill-compilation", "C-c C-k",
           "kill compilation process",
           do_kill_compilation)
+    CMD2( "compilation-space", "SPC",
+          "Scroll or insert space in compilation buffer",
+          do_compilation_space, ESii, "k" "P")
+    CMD2( "compilation-backspace", "DEL",
+          "Scroll or backspace in compilation buffer",
+          do_compilation_backspace, ESi, "P")
+    CMD2( "compilation-next-error", "n",
+          "Move to next error or insert 'n' in compilation buffer",
+          do_compilation_next_error, ESi, "P")
+    CMD2( "compilation-previous-error", "p",
+          "Move to previous error or insert 'p' in compilation buffer",
+          do_compilation_previous_error, ESi, "P")
 };
 
 static const char * const compilation_bindings[] = {
-    "n, M-n", "next-error",
-    "p, M-p", "previous-error",
-    "DEL", "scroll-down",
-    "SPC", "scroll-up",
+    "M-n", "next-error",
+    "M-p", "previous-error",
+    "n", "compilation-next-error",
+    "p", "compilation-previous-error",
+    "DEL", "compilation-backspace",
+    "SPC", "compilation-space",
     "/", "search-forward",
     NULL
 };
@@ -4882,6 +4955,7 @@ static int shell_init(QEmacsState *qs)
     // XXX: remove this mess: should just inherit with fallback
     memcpy(&compilation_mode, &text_mode, offsetof(ModeDef, first_key));
     compilation_mode.name = "compilation";
+    compilation_mode.alt_name = "compile";
     compilation_mode.flags |= MODEF_NO_TRAILING_BLANKS;
     compilation_mode.mode_probe = NULL;
     compilation_mode.mode_init = compilation_mode_init;
@@ -4889,7 +4963,7 @@ static int shell_init(QEmacsState *qs)
     compilation_mode.colorize_func = shell_colorize_line;
     compilation_mode.default_wrap = WRAP_LINE;
 
-    qe_register_mode(qs, &compilation_mode, MODEF_NOCMD | MODEF_VIEW);
+    qe_register_mode(qs, &compilation_mode, MODEF_SYNTAX | MODEF_NOCMD | MODEF_VIEW);
     qe_register_commands(qs, &compilation_mode, compilation_commands, countof(compilation_commands));
 
     return 0;
