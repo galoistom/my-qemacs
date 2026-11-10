@@ -80,6 +80,7 @@ struct ISearchState {
     int j_match_offset[SEARCH_JCHAR_SUCC];  /* match offset per label index, -1 if none */
     int pos;  /* position in search_u32_steps */
     unsigned int search_u32_steps[SEARCH_STEPS];
+    char *saved_caption;
     /* common */
     char search_str[SEARCH_LENGTH * 3];     /* may be in hex */
     char32_t search_u32[SEARCH_LENGTH];
@@ -541,6 +542,16 @@ static void isearch_run(ISearchState *is) {
     if (is->quoting)
         buf_puts(out, "^Q-");
 
+    if (s->flags & WF_POPUP) {
+        s->force_highlight = 1;
+        if (is->saved_caption) {
+            char cap[256];
+            snprintf(cap, sizeof(cap), "%s [%s]", is->saved_caption, out->buf);
+            qe_free(&s->caption);
+            s->caption = qe_strdup(cap);
+        }
+    }
+
     /* display text */
     do_center_cursor(s, 0);
     put_status(s, "%s", out->buf);   /* XXX: why NULL? */
@@ -852,6 +863,15 @@ static void isearch_end(ISearchState *is) {
         remove_string(hist, is->search_str);
         add_string(hist, is->search_str, 0);
     }
+    if (is->saved_caption) {
+        if (is->s && (is->s->flags & WF_POPUP)) {
+            qe_free(&is->s->caption);
+            is->s->caption = is->saved_caption;
+            is->saved_caption = NULL;
+        } else {
+            qe_free(&is->saved_caption);
+        }
+    }
     is->search_flags &= ~SEARCH_FLAG_ACTIVE;
     qe_display(qs);
 }
@@ -859,9 +879,15 @@ static void isearch_end(ISearchState *is) {
 static void isearch_cancel(EditState *s) {
     ISearchState *is = s->isearch_state;
     if (is) {
+        int is_popup = (s->flags & WF_POPUP) && s->target_window && (s->target_window->flags & WF_MINIBUF);
         s->b->mark = is->saved_mark;
         s->offset = is->start_offset;
         s->region_style = 0;
+        if (is_popup) {
+            s->force_highlight = 1;
+            s->offset = eb_goto_bol(s->b, s->offset);
+            put_status(s, "");
+        }
         s->isearch_state = NULL;
         isearch_end(is);
     }
@@ -880,10 +906,17 @@ static void isearch_abort(EditState *s) {
 static void isearch_exit(EditState *s, int key) {
     ISearchState *is = s->isearch_state;
     if (is) {
+        int found = (is->found_offset >= 0);
+        EditState *target = s->target_window;
+        int is_popup = (s->flags & WF_POPUP) && target && (target->flags & WF_MINIBUF);
+
         /* exit search mode */
         s->b->mark = min_offset(is->start_offset, s->b->total_size);
         s->region_style = 0;
-        put_status(s, "Mark saved where search started");
+        if (!is_popup)
+            put_status(s, "Mark saved where search started");
+        else
+            put_status(s, "");
         /* repost key */
         /* do not keep search matches lingering */
         s->isearch_state = NULL;
@@ -891,6 +924,17 @@ static void isearch_exit(EditState *s, int key) {
             qe_unget_key(s->qs, key);
         }
         isearch_end(is);
+
+        if (is_popup) {
+            s->force_highlight = 1;
+            s->offset = eb_goto_bol(s->b, s->offset);
+            if (key == KEY_RET && found) {
+                QEmacsState *qs = target->qs;
+                do_minibuffer_exit(target, 0);
+                do_refresh_complete(qs->active_window);
+                qe_display(qs);
+            }
+        }
     }
 }
 
@@ -958,11 +1002,17 @@ static ISearchState *set_search_state(EditState *s, int argval, int dir) {
     if (s == NULL)
         return NULL;
 
+    if (is->saved_caption) {
+        qe_free(&is->saved_caption);
+    }
     memset(is, 0, sizeof(*is));
     s->isearch_state = is;
     is->s = s;
+    if ((s->flags & WF_POPUP) && s->caption) {
+        is->saved_caption = qe_strdup(s->caption);
+    }
     is->saved_mark = s->b->mark;
-    is->start_offset = s->offset;
+    is->start_offset = (dir < 0 && s->offset == 0) ? s->b->total_size : s->offset;
     is->start_dir = is->dir = dir;
     if (s->hex_mode) {
         if (s->unihex_mode)
@@ -999,9 +1049,9 @@ void do_isearch(EditState *s, int argval, int dir) {
     ISearchState *is;
     QEmacsState *qs = s->qs;
 
-    /* prevent search from minibuffer */
+    /* delegate to completion popup if called from minibuffer */
     if (s->flags & WF_MINIBUF) {
-        dpy_sound_bell(s->screen);
+        do_minibuffer_isearch(s, dir);
         return;
     }
 

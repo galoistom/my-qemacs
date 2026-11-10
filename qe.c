@@ -8448,6 +8448,30 @@ static void do_minibuffer_scroll_up_down(EditState *s, int dir)
     }
 }
 
+void do_minibuffer_isearch(EditState *s, int dir)
+{
+    MinibufState *mb = minibuffer_get_state(s, 0);
+    EditState *e;
+
+    if (!mb)
+        return;
+
+    e = qe_check_window(s->qs, &mb->completion_popup_window);
+    if (!e && mb->completion && mb->completion->enumerate) {
+        /* Open the completion popup if not already opened */
+        do_minibuffer_complete(s, COMPLETION_TAB, ' ', 0);
+        e = qe_check_window(s->qs, &mb->completion_popup_window);
+    }
+
+    if (!e) {
+        dpy_sound_bell(s->screen);
+        return;
+    }
+
+    e->force_highlight = 1;
+    do_isearch(e, 1, dir);
+}
+
 static void minibuffer_set_str(EditState *s, int start, int end, const char *str)
 {
     /* Replace the completion trigger zone */
@@ -8766,6 +8790,12 @@ static const CmdDef minibuffer_commands[] = {
     CMD2( "minibuffer-electric-yank", "C-y",
           "Yank from kill buffer with side effects",
           do_minibuffer_electric_yank, ES, "*")
+    CMD3( "minibuffer-isearch-forward", "C-s",
+          "Incremental search forward in completion popup",
+          do_minibuffer_isearch, ESi, "v", 1)
+    CMD3( "minibuffer-isearch-backward", "C-r",
+          "Incremental search backward in completion popup",
+          do_minibuffer_isearch, ESi, "v", -1)
     /* commands used to configure search flags */
     CMD0( "minibuffer-toggle-case-fold", "",
           "toggle search case-sensitivity",
@@ -8852,6 +8882,8 @@ static int list_mode_init(EditState *s, EditBuffer *b, int flags)
 
 static void list_display_hook(EditState *s)
 {
+    if (s->isearch_state)
+        return;
     /* Keep point at the beginning of a non empty line */
     if (s->offset && s->offset == s->b->total_size)
         s->offset = eb_prev(s->b, s->offset);
