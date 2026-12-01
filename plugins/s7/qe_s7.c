@@ -42,7 +42,18 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef QE_MODULE
+#include <dlfcn.h>
+#endif
+
 #include "qe_s7_internal.h"
+
+/* Marker for the static build: a dynamically loaded s7bridge.so checks for
+   this symbol and stays inert when s7 is already compiled into ./qe, so an
+   installed ~/.qe/s7bridge.so never creates a second s7 interpreter. */
+#ifndef QE_MODULE
+const int qe_s7_builtin_marker = 1;
+#endif
 
 static QES7State s7_state;
 
@@ -1732,6 +1743,13 @@ static int g_s7_module_init(QEmacsState *qs)
 {
     QES7State *st = qe_s7_state();
 
+#ifdef QE_MODULE
+    /* This .so may be loaded by a ./qe that already has s7 built in
+       (./configure --enable-s7): do nothing then.  RTLD_DEFAULT only sees
+       the global scope, i.e. the main binary, not this shared object. */
+    if (dlsym(RTLD_DEFAULT, "qe_s7_builtin_marker") != NULL)
+        return 0;
+#endif
     if (strcmp(str_version, "QEmacs version " QE_VERSION) != 0) {
         qe_put_error(qs, "s7bridge: version mismatch (built for %s, running "
                      "%s), rebuild with make s7-plugin",

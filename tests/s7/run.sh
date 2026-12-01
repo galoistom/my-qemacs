@@ -31,7 +31,13 @@ if [ ! -x "$qe_bin" ]; then
     echo "run.sh: $qe_bin not found, run 'make qe' first" >&2
     exit 2
 fi
-if [ ! -f "$plugin" ]; then
+
+# ./configure --enable-s7 compiles s7 into ./qe; the plugin is then optional
+static_s7=no
+if nm -D "$qe_bin" 2>/dev/null | grep -q "qe_s7_builtin_marker"; then
+    static_s7=yes
+fi
+if [ "$static_s7" = no ] && [ ! -f "$plugin" ]; then
     echo "run.sh: $plugin not found, building it"
     make -C "$root/plugins/s7" >/dev/null || exit 2
 fi
@@ -42,7 +48,7 @@ trap cleanup EXIT INT TERM
 
 home=$tmp/home
 mkdir -p "$home/.qe"
-cp "$plugin" "$home/.qe/"
+[ "$static_s7" = no ] && cp "$plugin" "$home/.qe/"
 [ -f "$core" ] && cp "$core" "$home/.qe/"
 
 pass=0

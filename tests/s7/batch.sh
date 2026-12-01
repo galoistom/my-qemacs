@@ -25,7 +25,11 @@ if [ ! -x "$qe_bin" ]; then
     echo "batch.sh: $qe_bin not found, run 'make qe' first" >&2
     exit 2
 fi
-if [ ! -f "$plugin" ]; then
+static_s7=no
+if nm -D "$qe_bin" 2>/dev/null | grep -q "qe_s7_builtin_marker"; then
+    static_s7=yes
+fi
+if [ "$static_s7" = no ] && [ ! -f "$plugin" ]; then
     make -C "$root/plugins/s7" >/dev/null || exit 2
 fi
 
@@ -33,7 +37,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/qe-s7-batch.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/home/.qe"
-cp "$plugin" "$tmp/home/.qe/"
+[ "$static_s7" = no ] && cp "$plugin" "$tmp/home/.qe/"
 [ -f "$core" ] && cp "$core" "$tmp/home/.qe/"
 
 timeout "${S7_BATCH_TIMEOUT:-30}" env HOME="$tmp/home" \

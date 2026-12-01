@@ -85,6 +85,7 @@ png="no"
 ffmpeg="no"
 html="no"
 treesitter="auto"
+s7="no"
 doc="yes"
 plugins="yes"
 mmap="yes"
@@ -252,6 +253,8 @@ echo "  --disable-plugins        disable plugins support"
 echo "  --disable-ffmpeg         disable ffmpeg support"
 echo "  --enable-treesitter      enable tree-sitter support"
 echo "  --disable-treesitter     disable tree-sitter support"
+echo "  --enable-s7              compile s7 Scheme support into qe (default no)"
+echo "  --disable-s7             do not compile s7 Scheme support into qe"
 echo "  --tiny-only              only build the very small version"
 echo "  --with-ffmpegdir=DIR     find ffmpeg sources and libraries in DIR"
 echo "                           for audio/video/image support"
@@ -378,6 +381,9 @@ for opt do
         ;;
       --enable-treesitter | --disable-treesitter)
         treesitter="$value"
+        ;;
+      --enable-s7 | --disable-s7)
+        s7="$value"
         ;;
       --enable-* | --disable-*)
         echo "unknown option: $opt"
@@ -528,6 +534,7 @@ if test "$tiny_only" = "yes" ; then
     modes="no"
     bidir="no"
     treesitter="no"
+    s7="no"
 fi
 
 if test -z "$CFLAGS"; then
@@ -765,6 +772,11 @@ fi
 if test "$xrender" = "yes" ; then
   echo "#define CONFIG_XRENDER 1" >> $TMPH
   echo "CONFIG_XRENDER=yes" >> $TMPMAK
+fi
+
+if test "$s7" = "yes" ; then
+  echo "#define CONFIG_S7 1" >> $TMPH
+  echo "CONFIG_S7=yes" >> $TMPMAK
 fi
 
 if test "$tiny" = "yes" ; then

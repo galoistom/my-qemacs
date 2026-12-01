@@ -1,10 +1,15 @@
 # s7 Scheme support
 
 QEmacs can be extended with the [s7](https://ccrma.stanford.edu/software/s7/)
-Scheme interpreter.  The bridge is a dynamic plugin, so the `qe` binary
-itself is unchanged: `~/.qe/s7bridge.so` is `dlopen`ed at start up and
-registers the Scheme commands, the `*scheme*` REPL, the editor hooks and
-fifty-one `qe-*` primitives.
+Scheme interpreter.  There are two ways to get it:
+
+* **plugin (default)** — the bridge is built as a dynamic plugin, so the `qe`
+  binary itself is unchanged: `~/.qe/s7bridge.so` is `dlopen`ed at start up;
+* **static** — `./configure --enable-s7` compiles the same sources into `qe`,
+  so there is no shared object to build, install or keep in sync.
+
+Either way the bridge registers the Scheme commands, the `*scheme*` REPL, the
+editor hooks and fifty-one `qe-*` primitives.
 
 Scheme code can drive the editor (insert, search, replace, switch buffers,
 run any built-in command) and Scheme procedures can be registered as native
@@ -43,6 +48,8 @@ TTY display and never writes to the process `stderr`.
 
 ## Build and install
 
+### Plugin (default, no core rebuild)
+
 ```sh
 make s7-plugin          # builds plugins/s7/s7bridge.so
 make install-s7-plugin  # also installs ~/.qe/s7bridge.so, ~/.qe/qe-core.scm
@@ -59,15 +66,41 @@ directories), so installing is all that is needed.
 `plugins/s7/lib/qe-core.scm` is installed next to the plugin as
 `~/.qe/qe-core.scm` and is found on the same path.
 
-`qe.h` changes the ABI.  After modifying it, rebuild the plugin; a stale
-`s7bridge.so` is rejected with
+### Static (recommended: nothing to install or keep in sync)
+
+```sh
+./configure --enable-s7   # off by default; ignored by the tiny build
+make qe
+```
+
+This compiles `plugins/s7/qe_s7*.o` and `plugins/s7/vendor/s7.o` into `qe`
+and registers the module through the generated `qe_modules.c`, exactly like
+the built-in modes.  `qe-core.scm` is still read from the resource path, so
+install it (or copy it next to the binary) if you want the L3 standard
+library:
+
+```sh
+install -d ~/.qe && install -m 644 plugins/s7/lib/qe-core.scm ~/.qe/
+```
+
+The static build defines the `qe_s7_builtin_marker` symbol; a dynamically
+loaded `s7bridge.so` checks for it and stays completely inert, so an old
+`~/.qe/s7bridge.so` left over from a plugin installation is harmless and can
+be removed.  `tqe` never contains s7 code (`--tiny-only` forces the option
+off and the objects are built only for non-tiny targets).
+
+`make test-s7` and `tests/s7/run.sh` detect the static build (`nm -D ./qe`)
+and skip the plugin copy, so the same test suite covers both layouts.
+
+`qe.h` changes the ABI.  With the plugin layout, rebuild it after modifying
+`qe.h`; a stale `s7bridge.so` is rejected with
 
 ```text
 s7bridge: version mismatch (built for 6.5.2, running ...), rebuild with make s7-plugin
 ```
 
-The plugin frees the interpreter when `qe` exits with `--free-all` (or on a
-plain process exit, through a `dlclose` destructor).
+The interpreter is freed when `qe` exits with `--free-all` (in the plugin
+layout also on a plain process exit, through a `dlclose` destructor).
 
 ## Quick start
 
