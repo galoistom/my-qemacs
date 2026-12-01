@@ -658,7 +658,11 @@ static int s7_tty_take_key(QEmacsState *qs)
 
     if (!qs || !(screen = qs->screen))
         return 0;
-    if (!screen->dpy.name || !strequal(screen->dpy.name, "tty"))
+    /* the terminal display driver registers itself as "vt100" (tty.c),
+       "tty" is accepted for forward compatibility */
+    if (!screen->dpy.name
+    ||  (!strequal(screen->dpy.name, "tty")
+     &&  !strequal(screen->dpy.name, "vt100")))
         return 0;
     if (!screen->STDIN || !screen->dpy.dpy_is_user_input_pending)
         return 0;
