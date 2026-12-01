@@ -1,0 +1,10 @@
+var: get=4 set=#t new=7 restore=#t unknown=#f create=#t/7
+var: readonly=#f/#f/#f width-sane=#t name=text
+mode: initial=text set-text=#t unknown=#f set-c=#t c-mode=C back=#t text=text
+ui: message=#t error=#t redraw=#t style=#t color=#t
+
+timer-ran
+timer: fired=1 id=#f text=#t
+timer: id-integer=#t cancel=#t again=#f unknown=#f
+yank: empty=#f
+read-string: pending=#t canceled=#t callback=<canceled> front=#t

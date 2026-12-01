@@ -1,0 +1,14 @@
+中文utf8: point=6 bytes=6 text=中文
+utf8: chars=2 char-after=20013
+insert: point=12 len=77
+delete: bytes=6 point=89 slack=中文
+crlf: opened=#t name=crlf.txt len=18 ro=#f back=#t
+crlf: eol-safe=#t
+read-only: opened=#t ro=#t insert=read-only-buffer delete=read-only-buffer now=#t
+with-buffer: front=#t text=#t
+with-buffer: raised=#f front=#t kept=25
+x中ymulti: point=359 tail=x中y
+save: bytes=#t modified=#f
+kill: created=*scratch-test* forced=#t again=#f modified-refused=buffer-modified still-here=#t
+buffer: modified=#t file=#t listed=#t
+buffer: log-in-list=#t current-first=7
