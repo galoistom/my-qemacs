@@ -1,0 +1,40 @@
+// 03_interrupt_timeout: s7-eval-timeout-ms aborts a runaway evaluation and
+// the QE_S7_MAX_EVAL_DEPTH guard stops runaway C -> Scheme nesting.
+//
+// Interrupt checks run at three places: the s7 begin hook, every qe-*
+// primitive entry and the evaluation entry points.  s7 11.9 only calls the
+// begin hook for blocks with three or more expressions (two expression blocks
+// are compiled to a fast path that skips the hook), hence the (begin i i i)
+// body below: with it the timer aborts the loop after ~100ms instead of the
+// ~2s the loop would need, without it the loop would run to completion.
+//
+// An interrupted evaluation is *not* an error: nothing is added to *errors*
+// (the (qe--last-error) probe stays #f) and the status line only gets a
+// message in *messages*.
+
+set_variable("s7-eval-timeout-ms", 100);
+
+s7_eval("(number->string (+ 1 1))", 1);
+s7_eval("\"\\n\"", 1);
+
+// runaway loop: interrupted by the timeout
+s7_eval("(do ((i 0 (+ i 1))) ((>= i 50000000)) (begin i i i))", 0);
+s7_eval("(qe--last-error)", 1);
+s7_eval("\"\\n\"", 1);
+
+// the editor and the evaluator are still alive
+s7_eval("(number->string (+ 2 2))", 1);
+s7_eval("\"\\n\"", 1);
+
+// runaway C -> Scheme nesting: (qe--eval-string ...) is an internal,
+// re-entrant evaluation primitive used to exercise the depth guard
+s7_eval("(define (spin n) (qe--eval-string (string-append \"(spin \" (number->string (+ n 1)) \")\")))", 0);
+s7_eval("(spin 0)", 0);
+s7_eval("(qe--last-error)", 1);
+s7_eval("\"\\n\"", 1);
+
+s7_eval("(number->string (+ 3 4))", 1);
+s7_eval("\"\\n\"", 1);
+
+save_buffer();
+exit_qemacs();
