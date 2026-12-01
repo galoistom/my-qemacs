@@ -1,0 +1,10 @@
+search: first=((6 10) 10) second=((17 21) 21) miss=#f
+bound: no-move=((11 16) 0) beyond=#f
+regexp: groups=((0 10 (1 . 5) (6 . 10) (7 . 10)) 10) icase=(11 16 (11 . 16))
+regexp: optional=(0 5 (0 . 5) #f) miss=#f bad=invalid-regexp
+multibyte: dot-group=(0 6 (3 . 6)) after=(6 7)
+replace: all=blue green blue green blue
+
+replace: words=cyan greengreen greenish cyan
+
+yank: default="KILLME" one="KILLME" empty=#f bad=invalid-argument system-hidden=#f system-listed=#t
