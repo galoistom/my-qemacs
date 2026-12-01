@@ -114,10 +114,11 @@ s7_eval("(emit \"hooks: count=\" (number->string (length (qe-hooks 'before-save)
 // The trailing blanks and empty lines below are removed by the before-save
 // callback, which is what the .expected file proves.
 //
-// (qe-cmd "save-buffer") is the interactive command: do_save_buffer() runs
-// the before-save hook and then writes.  The qe-save-buffer primitive (the
-// (save-buffer) alias) writes the buffer directly *without* running the
-// hooks, so it is called afterwards, when the buffer is already trimmed.
+// Both paths run the hooks: (qe-cmd "save-buffer") goes through
+// do_save_buffer(), and the qe-save-buffer primitive (the (save-buffer)
+// alias) runs the same before-save/after-save hooks around eb_save_buffer.
+// The second save is a no-op for the trimming hook and reports the same
+// byte count.
 s7_eval("(insert \"\\n\\n   \\n\")", 0);
 s7_eval("(define dirty-size (point-max))", 0);
 s7_eval("(qe-cmd \"save-buffer\")", 0);

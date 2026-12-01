@@ -198,9 +198,9 @@ participate is `#f`.
 `qe-with-buffer` runs `thunk` with `name` as the current buffer in a
 temporary hidden window and restores the previous buffer, point and window
 afterwards, even when `thunk` raises (the error is reported and the form
-returns `#f`).  Note that `qe-save-buffer` writes the buffer directly: it
-does *not* run the `before-save`/`after-save` hooks, unlike the interactive
-`M-x save-buffer` command (use `(qe-cmd "save-buffer")` for the hooked path).
+returns `#f`).  `qe-save-buffer` runs the same `before-save` / `after-save`
+hooks as the interactive `M-x save-buffer` command, so Scheme code and
+keyboard users see identical behaviour.
 
 ### Modes, variables, styles and UI
 

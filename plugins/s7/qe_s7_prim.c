@@ -764,6 +764,7 @@ static s7_pointer g_qe_find_file(s7_scheme *sc, s7_pointer args)
 static s7_pointer g_qe_save_buffer(s7_scheme *sc, s7_pointer args)
 {
     EditState *s = prim_window(sc, "qe-save-buffer");
+    QEmacsState *qs = s->qs;
     EditBuffer *b;
     int nb;
 
@@ -777,7 +778,14 @@ static s7_pointer g_qe_save_buffer(s7_scheme *sc, s7_pointer args)
         return qe_s7_raise(sc, "file-changed",
                            "qe-save-buffer: '%s' changed on disk, not"
                            " overwriting it", b->filename);
+    /* run the same hooks as the interactive save-buffer command so that
+       Scheme code and keyboard users see identical behaviour */
+    qe_run_hooks(s, QE_HOOK_BEFORE_SAVE);
+    if (!qe_check_window(qs, &s) || !qe_check_buffer(qs, &b))
+        return s7_f(sc);
     nb = eb_save_buffer(b);
+    if (nb >= 0 && qe_check_window(qs, &s))
+        qe_run_hooks(s, QE_HOOK_AFTER_SAVE);
     return nb < 0 ? s7_f(sc) : s7_make_integer(sc, nb);
 }
 
