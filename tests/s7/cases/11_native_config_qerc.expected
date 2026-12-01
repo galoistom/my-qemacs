@@ -1,0 +1,10 @@
+init.scm: written=#t before=#f marker=41 var=5
+load: before=#f marker=7 var=11
+qerc: opened=#t marker=#f->42 bumped=5 tab-width=3
+qerc: unchanged=#t file-created=#f
+qerc: last-error-is-display=#t mentions-file=#t
+qerc: errors-buffer: delete-region=#t open-output-file=#t qe-insert=#t
+qerc: whitelist: display-refused=#t blocked-wording=#t
+qerc-bad: opened=#t text-ok=#t applied=#f reported=#t
+cli: status=0 opened=#t text=cli=42/21
+done

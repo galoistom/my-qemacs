@@ -1,0 +1,9 @@
+add: #t #t #t #t #t #t
+hooks: before-save=3 after-save=1 after-mode-change=1 after-load-file=1 all=4
+remove: first=#t again=#f unknown=#f left=2
+order: prepended-first=#t appended-last=#t
+errors: unknown-hook wrong-type-arg wrong-type-arg unknown-hook
+mode: opened=#t mode=C tab-width=2 front-tab-width=4 loads=1 back=#t
+load: loads=12 removed=#t left=1 text-ok=#t
+trimmedsave1: end="trimmed" modified=#f
+log: before#1|first-after|after#1|
