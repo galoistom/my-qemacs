@@ -1,0 +1,6 @@
+// 00_smoke: the plugin loads, s7 evaluates and its result is inserted
+// in the buffer.  Later waves extend this test, keep it minimal.
+
+s7_eval("(number->string (+ 1 2))", 1);
+save_buffer();
+exit_qemacs();

@@ -668,6 +668,18 @@ rebuild:
 TAGS: force
 	etags *.[ch]
 
+# s7 Scheme plugin (see S7_SCHEME.md)
+.PHONY: s7-plugin install-s7-plugin test-s7
+
+s7-plugin:
+	$(MAKE) -C plugins/s7
+
+install-s7-plugin: s7-plugin
+	$(MAKE) -C plugins/s7 install
+
+test-s7: qe s7-plugin
+	bash tests/s7/run.sh
+
 # autotest target
 test:
 	$(MAKE) -w -C tests test
