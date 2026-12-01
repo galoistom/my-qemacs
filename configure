@@ -77,13 +77,16 @@ bigendian="no"
 
 tiny_only="no"
 tiny="yes"
+# GUI support is opt-in: nothing graphical is built unless --enable-x11 is
+# given (and the headers are found).  The HTML renderer works in the
+# terminal, so it stays enabled by default.
 x11="no"
-xv="no"
-xshm="no"
-xrender="no"
-png="no"
+xv="auto"
+xshm="auto"
+xrender="auto"
+png="auto"
 ffmpeg="no"
-html="no"
+html="yes"
 treesitter="auto"
 s7="no"
 doc="yes"
@@ -202,16 +205,16 @@ if test -d "./ffmpeg" ; then
     ffmpeg_srcdir="./ffmpeg"
 fi
 
-if test -f "/usr/include/png.h" ; then
+if test "$png" = "auto" && test -f "/usr/include/png.h" ; then
     png="yes"
 fi
 
+x11_found="no"
 for x11path in /usr /opt/X11 /usr/X11R6; do
     if test -f "$x11path/include/X11/Xlib.h" ; then
-        x11="yes"
+        x11_found="yes"
         x11_libdir="$x11path/lib"
         x11_includedir="$x11path/include"
-        html="yes"
         if test -f "$x11path/include/X11/extensions/Xv.h" ; then
           if test -f "$x11path/include/X11/extensions/Xvlib.h" ; then
             xv="yes"
@@ -242,12 +245,13 @@ echo "  --prefix=PREFIX          install in PREFIX [$prefix]"
 echo "  --enable-atari           enable atari cross compile"
 echo "  --enable-win32           enable win32 cross compile"
 echo "  --enable-cygwin          compile for cygwin systems"
-echo "  --disable-x11            disable Xwindow support"
+echo "  --enable-x11             build the X11 front end xqe (default: no)"
+echo "  --disable-x11            do not build any X11 support [default]"
 echo "  --disable-xv             disable Xvideo extension support"
 echo "  --disable-xshm           disable XShm extension support"
 echo "  --disable-xrender        disable Xrender extension support"
 echo "  --disable-tiny           do not build the very small version"
-echo "  --disable-html           disable graphical html support"
+echo "  --disable-html           disable the html renderer (works in a terminal)"
 echo "  --disable-png            disable png support"
 echo "  --disable-plugins        disable plugins support"
 echo "  --disable-ffmpeg         disable ffmpeg support"
@@ -392,6 +396,25 @@ for opt do
     esac
 done
 
+# X11 is opt-in: --enable-x11 requests it (auto-detected, error if absent),
+# --disable-x11 or no option at all builds a terminal-only editor.
+case "$x11" in
+  auto|yes)
+    if test "$x11_found" != "yes" ; then
+        if test "$x11" = "yes" ; then
+            echo "X11 headers not found (omit --enable-x11 for a terminal-only build)"
+            exit 1
+        fi
+    fi
+    x11="$x11_found"
+    ;;
+esac
+if test "$x11" = "no" ; then
+    xv="no"
+    xshm="no"
+    xrender="no"
+fi
+
 if test -z "$datadir"; then
     datadir="${prefix}/share"
 fi
@@ -472,11 +495,17 @@ if test "$x11" = "no" ; then
     xshm="no"
     xrender="no"
 fi
+if test "$xv" = "auto" ; then xv="no" ; fi
+if test "$xshm" = "auto" ; then xshm="no" ; fi
+if test "$xrender" = "auto" ; then xrender="no" ; fi
+if test "$png" = "auto" ; then
+    if test -f "/usr/include/png.h" ; then png="yes" ; else png="no" ; fi
+fi
 
+# without a graphical front end, video playback is pointless, but the HTML
+# renderer still works in the terminal
 if test "$x11" = "no" -a "$haiku" = "no" ; then
-    png="no"
     ffmpeg="no"
-    html="no"
 fi
 
 # endianness: guess with cpu type. Should also use prefix
