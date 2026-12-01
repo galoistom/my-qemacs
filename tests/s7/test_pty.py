@@ -456,11 +456,22 @@ class QeSession:
             pass
 
 
+def static_s7():
+    """True when s7 is compiled into ./qe (./configure --enable-s7)."""
+    try:
+        out = subprocess.run(["nm", "-D", QE], capture_output=True,
+                             text=True).stdout
+    except OSError:
+        return False
+    return "qe_s7_builtin_marker" in out
+
+
 def make_home(tmpdir):
     home = os.path.join(tmpdir, "home")
     qedir = os.path.join(home, ".qe")
     os.makedirs(qedir)
-    shutil.copy2(PLUGIN, os.path.join(qedir, "s7bridge.so"))
+    if os.path.exists(PLUGIN) and not static_s7():
+        shutil.copy2(PLUGIN, os.path.join(qedir, "s7bridge.so"))
     if os.path.exists(CORE):
         shutil.copy2(CORE, os.path.join(qedir, "qe-core.scm"))
     return home
@@ -727,7 +738,39 @@ def test_output_after_repl_eval(home):
         session.close()
 
 
+def test_shell_no_crash(home):
+    """M-x shell must not crash the editor.
+
+    The colorizer looked the tree-sitter state up with the *window* mode
+    instead of the colorized mode, so the shell mode's buffer mode data was
+    cast to TSBufferState and a garbage parser pointer reached
+    ts_parser_parse().  Reproduce with a tree-sitter buffer in front."""
+    session = QeSession(home, args=["-nw", "-q", "treesitter.c"])
+    if not session.expect("treesitter.c", timeout=25):
+        session.screen.dump("shell-startup")
+        session.close()
+        raise Failure("QEmacs did not open treesitter.c")
+    try:
+        mx(session, "shell")
+        session.pump(2.0)
+        check(session.alive(),
+              "QEmacs died on M-x shell (tree-sitter mode data mixup)")
+        # the shell buffer is now displayed: force a redraw and stay alive
+        session.write(b"\x0c")          # C-l
+        session.pump(1.0)
+        check(session.alive(), "QEmacs died while redrawing the shell buffer")
+        check("shell" in session.screen.text().lower(),
+              "the shell buffer is not displayed")
+        check(session.stderr_bytes() == b"",
+              "QEmacs wrote to stderr: %r" % session.stderr_bytes()[:400])
+    finally:
+        if session.alive():
+            session.kill()
+        session.close()
+
+
 TESTS = [
+    ("M-x shell (no crash)", test_shell_no_crash),
     ("sigint interrupt", test_sigint_interrupt),
     ("ctrl-g interrupt (raw tty)", test_ctrl_g_interrupt),
     ("scheme REPL", test_repl),
@@ -739,7 +782,8 @@ def main(argv):
     global VERBOSE
     VERBOSE = "-v" in argv or "--verbose" in argv
 
-    missing = [p for p in (QE, PLUGIN) if not os.path.exists(p)]
+    wanted = [QE] if static_s7() else [QE, PLUGIN]
+    missing = [p for p in wanted if not os.path.exists(p)]
     if missing:
         print("test_pty.py: missing %s (run 'make qe && make s7-plugin')"
               % ", ".join(missing), file=sys.stderr)

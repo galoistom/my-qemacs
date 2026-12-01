@@ -596,7 +596,7 @@ int treesitter_colorize_is_stateless(EditState *s)
 {
     TSBufferState *ts;
 
-    if (!s || !s->b || !s->mode)
+    if (!s || !s->b || !s->mode || !s->mode->ts_grammar)
         return 0;
     ts = qe_get_buffer_mode_data(s->b, s->mode, NULL);
     return ts && ts->ready;
@@ -608,11 +608,15 @@ int treesitter_colorize_line(QEColorizeContext *cp,
 {
     TSBufferState *ts;
 
-    (void)syn;
-
+    /* Only modes set up by treesitter_setup_mode() store a TSBufferState in
+       their buffer mode data.  Without this check the mode data of any other
+       mode (shell, text, ...) would be cast to TSBufferState, and a garbage
+       `parser` pointer would be passed to ts_parser_parse(). */
+    if (!syn || !syn->ts_grammar || !syn->ts_symbol)
+        return 0;
     if (!cp || !cp->s || !cp->b)
         return 0;
-    ts = qe_get_buffer_mode_data(cp->b, cp->s->mode, NULL);
+    ts = qe_get_buffer_mode_data(cp->b, syn, NULL);
     if (!ts || !ts->ready)
         return 0;
     if (!ts_ensure_tree(ts))
