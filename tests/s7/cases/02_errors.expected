@@ -1,0 +1,4 @@
+<string>:1: s7: missing close paren: (begin (car 5) ( )
+<string>:1: s7: unbound variable this-is-unbound in (this-is-unbound)
+<string>:1: s7: car argument, 5, is an integer but should be a pair
+3
