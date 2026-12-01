@@ -4,6 +4,11 @@
 # QEmacs plugins can contain modes, bindings, or any other qemacs
 # dynamically registerable resource.
 #
+# For a complete, working plugin with its own build (a vendored s7 Scheme
+# interpreter, no dependency on this file), see plugins/s7/Makefile or run
+# "make s7-plugin" / "make install-s7-plugin" from the top of the tree.
+# See also S7_SCHEME.md.
+#
 
 # modify to get the path of the qemacs sources
 QEMACS_PATH=../
