@@ -1002,6 +1002,29 @@ struct CmdDefArray {
     int allocated;
 };
 
+/* Extension hooks: language independent editor event notification.
+ * Hooks are invoked synchronously from the core, in registration order.
+ * A callback may call qe_remove_hook() on itself and may add new hooks
+ * (new hooks are only run from the next event).
+ */
+typedef enum QEHookId {
+    QE_HOOK_BEFORE_SAVE = 0,
+    QE_HOOK_AFTER_SAVE,
+    QE_HOOK_AFTER_MODE_CHANGE,
+    QE_HOOK_AFTER_LOAD_FILE,
+    QE_HOOK_NB,
+} QEHookId;
+
+typedef void (*QEHookFunc)(EditState *s, void *opaque);
+
+int qe_add_hook(QEmacsState *qs, QEHookId id, QEHookFunc fn, void *opaque);
+void qe_remove_hook(QEmacsState *qs, QEHookId id, QEHookFunc fn, void *opaque);
+void qe_run_hooks(EditState *s, QEHookId id);
+
+/* Pluggable config / .qerc loader dispatched by extension or basename */
+typedef int (*QEConfigLoaderFunc)(EditState *s, const char *filename, int restricted);
+int qe_register_config_loader(QEmacsState *qs, const char *ext, QEConfigLoaderFunc fn);
+
 struct QEmacsState {
     QEditScreen *screen;
     URLState *up;
@@ -1139,6 +1162,10 @@ struct QEmacsState {
     int double_click_threshold; /* double/triple click threshold */
 #define DEFAULT_DOUBLE_CLICK_THRESHOLD  500  /* half a second */
     int mouse_clicks; /* 1..3 */
+
+    /* extension hooks and pluggable config loaders (keep at end) */
+    struct QEHookEntry *hooks[QE_HOOK_NB];
+    struct QEConfigLoaderEntry *config_loaders;
 };
 
 struct QETraceDef {
@@ -1544,6 +1571,7 @@ int qe_check_buffer_file(EditBuffer *b, int mode);
 /* config file support */
 void do_load_config_file(EditState *e, const char *file);
 void do_load_qerc(EditState *e, const char *file);
+int qe_dispatch_config_file(EditState *s, const char *filename, int restricted);
 void do_add_resource_path(EditState *s, const char *path);
 
 /* popup / low level window handling */
