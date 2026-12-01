@@ -1,0 +1,11 @@
+beginning-of-line / #f
+#t insert-char
+#t #f
+#t newline
+#t insert-char #f
+bad-key: invalid-key
+empty-key: invalid-key
+bad-cmd: unknown-command
+bad-mode: unknown-mode
+query-bad-key: invalid-key
+unbind-other-mode: unsupported-mode

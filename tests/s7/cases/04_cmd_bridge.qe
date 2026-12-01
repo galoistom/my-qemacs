@@ -1,0 +1,65 @@
+// 04_cmd_bridge: generic command bridge (qe-cmd).
+//
+// The argument machinery must mirror qescript/exec_command exactly: the
+// default value table, the explicit 'q' negation and the '*'-'#' prefixes.
+// The difference is that every failure is a catchable Scheme error instead
+// of a silently ignored status line message.
+
+// qe-try returns the error type thrown by thunk (or thunk's value)
+s7_eval("(define (qe-try thunk) (catch #t thunk (lambda args (car args))))", 0);
+
+// 'n' is a mandatory argument, 'p' repeats: insert-char spec is "*n{...}p"
+s7_eval("(qe-cmd \"insert-char\" 97)", 0);
+s7_eval("(qe-cmd \"insert-char\" 98 3)", 0);
+// 'q': an explicit argument is negated (backward-char spec is "q")
+s7_eval("(qe-cmd \"backward-char\" 2)", 0);
+s7_eval("(qe-cmd \"insert-char\" 67)", 0);
+// 'p' defaults to 1 (forward-char spec is "p")
+s7_eval("(qe-cmd \"forward-char\")", 0);
+s7_eval("(qe-cmd \"insert-char\" 68)", 0);
+// 'q' defaults to -1
+s7_eval("(qe-cmd \"backward-char\")", 0);
+s7_eval("(qe-cmd \"insert-char\" 69)", 0);
+s7_eval("(qe-cmd \"beginning-of-buffer\")", 0);
+s7_eval("(qe-cmd \"insert-char\" 70)", 0);
+s7_eval("(qe-cmd \"end-of-buffer\")", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// 's' string argument: a nested s7-eval with an explicit prefix argument
+// inserts its result in the buffer
+s7_eval("(qe-cmd \"s7-eval\" \"(number->string 7)\" 1)", 0);
+// 'P' raw prefix argument defaults to NO_ARG: nothing is inserted
+s7_eval("(qe-cmd \"s7-eval\" \"(number->string 8)\")", 0);
+s7_eval("\"-end\"", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// argument count and argument type errors
+s7_eval("\"missing-n: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd \"insert-char\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"extra-arg: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd \"insert-char\" 65 1 2)))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"unknown: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd \"no-such-command\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"missing-s: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd \"s7-eval\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"string-type: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd \"s7-eval\" 42)))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"name-type: \"", 1);
+s7_eval("(qe-try (lambda () (qe-cmd 42)))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// '*' guard: a buffer modifying command refuses a read only buffer
+s7_eval("(qe-cmd \"toggle-read-only\")", 0);
+s7_eval("(define ro-err (qe-try (lambda () (qe-cmd \"insert-char\" 65))))", 0);
+s7_eval("(qe-cmd \"toggle-read-only\")", 0);
+s7_eval("\"read-only: \"", 1);
+s7_eval("ro-err", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+save_buffer();
+exit_qemacs();

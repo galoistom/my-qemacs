@@ -1,0 +1,92 @@
+// 05_define_command: Scheme procedures registered as native QEmacs commands.
+//
+// Each of the six C trampolines is exercised (0 args, 1/2 ints, 1 string,
+// string+int, 2 strings), then the same commands are run through
+// do_execute_command (the M-x path), then hot redefinition is checked.
+
+s7_eval("(define (qe-try thunk) (catch #t thunk (lambda args (car args))))", 0);
+
+// CMD_ESi: no interactive argument
+s7_eval("(qe-define-command \"sc-zero\" (lambda () (qe-cmd \"insert-char\" 48)) \"insert a 0\" \"\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-zero\")", 0);
+
+// CMD_ESii: one int ('p' prefix argument)
+s7_eval("(qe-define-command \"sc-one\" (lambda (n) (qe-cmd \"insert-char\" (+ n 64))) \"insert A+n\" \"p\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-one\")", 0);
+s7_eval("(qe-cmd \"sc-one\" 2)", 0);
+
+// CMD_ESiii: two ints
+s7_eval("(qe-define-command \"sc-two\" (lambda (a b) (qe-cmd \"insert-char\" (+ a 64)) (qe-cmd \"insert-char\" (+ b 64))) \"insert A+a A+b\" \"pp\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-two\")", 0);
+s7_eval("(qe-cmd \"sc-two\" 2 3)", 0);
+
+// CMD_ESsi: one string, the spec may carry a prompt
+s7_eval("(qe-define-command \"sc-str\" (lambda (name) (qe-cmd \"execute-command\" name)) \"run the named command\" \"s{Command: }\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-str\" \"newline\")", 0);
+
+// CMD_ESsii: string + int
+s7_eval("(qe-define-command \"sc-mix\" (lambda (name n) (qe-cmd \"execute-command\" name) (qe-cmd \"insert-char\" (+ n 64))) \"run a command then insert A+n\" \"sp\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-mix\" \"newline\" 2)", 0);
+s7_eval("(qe-cmd \"sc-mix\" \"newline\")", 0);
+
+// CMD_ESssi: two strings
+s7_eval("(qe-define-command \"sc-ss\" (lambda (a b) (qe-cmd \"execute-command\" a) (qe-cmd \"execute-command\" b)) \"run two commands\" \"ss\")", 1);
+s7_eval("\"|\"", 1);
+s7_eval("(qe-cmd \"sc-ss\" \"newline\" \"newline\")", 0);
+s7_eval("\"M-x: \"", 1);
+
+// the very same commands through do_execute_command (the M-x path)
+s7_eval("(qe-cmd \"execute-command\" \"sc-zero\")", 0);
+s7_eval("(qe-cmd \"execute-command\" \"sc-one\" 3)", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// a command can be bound to keys at definition time
+s7_eval("(qe-define-command \"sc-key\" (lambda () (qe-cmd \"insert-char\" 75)) \"bound at birth\" \"\" \"C-c k\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c k\")", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// hot reload, same signature: only the procedure changes
+s7_eval("(qe-define-command \"sc-zero\" (lambda () (qe-cmd \"insert-char\" 49)) \"insert a 1\" \"\")", 0);
+s7_eval("\"reload: \"", 1);
+s7_eval("(qe-cmd \"sc-zero\")", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// hot reload, different signature: the trampoline is replaced
+s7_eval("(qe-define-command \"sc-zero\" (lambda (n) (qe-cmd \"insert-char\" (+ n 64))) \"now takes a prefix argument\" \"p\")", 0);
+s7_eval("\"resig: \"", 1);
+s7_eval("(qe-cmd \"sc-zero\" 5)", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// redefining in a loop must not leak nor clobber other commands
+s7_eval("(do ((i 0 (+ i 1))) ((>= i 50)) (qe-define-command \"sc-loop\" (lambda (n) (qe-cmd \"insert-char\" (+ n 64))) \"loop\" \"p\"))", 0);
+s7_eval("\"loop: \"", 1);
+s7_eval("(qe-cmd \"sc-loop\" 3)", 0);
+s7_eval("\" / \"", 1);
+s7_eval("(qe-cmd \"sc-one\" 4)", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// validation errors are catchable instead of being ignored
+s7_eval("\"exists: \"", 1);
+s7_eval("(qe-try (lambda () (qe-define-command \"insert-char\" (lambda () 1))))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"proc-type: \"", 1);
+s7_eval("(qe-try (lambda () (qe-define-command \"sc-bad\" 42)))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"spec-three: \"", 1);
+s7_eval("(qe-try (lambda () (qe-define-command \"sc-bad\" (lambda () 1) \"d\" \"nnn\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"spec-order: \"", 1);
+s7_eval("(qe-try (lambda () (qe-define-command \"sc-bad\" (lambda () 1) \"d\" \"ns\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"spec-v: \"", 1);
+s7_eval("(qe-try (lambda () (qe-define-command \"sc-bad\" (lambda () 1) \"d\" \"v\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+save_buffer();
+exit_qemacs();
