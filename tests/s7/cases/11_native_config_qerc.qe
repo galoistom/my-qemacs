@@ -1,0 +1,88 @@
+// 11_native_config_qerc: native .scm config loaders.
+//
+// (a) plain Scheme configuration files, with no qescript wrapper at all:
+//       ~/.qe/init.scm      written here, then loaded by load-config-file
+//       +load foo.scm       load_config_file("qerc-tree/load-helper.scm")
+//       --s7-load foo.scm   a nested qe run driven by (system ...)
+// (b) a .qerc.scm inside tests/s7/fixtures/qerc-tree is applied when a file
+//     of that tree is opened: restricted == 1, whitelist environment
+// (c) the dangerous forms at the end of that .qerc.scm are rejected, so the
+//     file that triggered the .qerc still opens unchanged.
+//
+// The restriction is misuse prevention, not a sandbox: see qe_s7_hooks.c.
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define front (qe-buffer-name))", 0);
+s7_eval("(define (has? hay needle) (let ((hn (string-length hay)) (nn (string-length needle))) (let loop ((i 0)) (cond ((> (+ i nn) hn) #f) ((string=? (substring hay i (+ i nn)) needle) #t) (else (loop (+ i 1)))))))", 0);
+s7_eval("(define (quiet thunk) (catch #t thunk (lambda (type info) #f)))", 0);
+
+// --- (a1) ~/.qe/init.scm ------------------------------------------------
+// -q disables the start up config loading of the harness, so the file is
+// written first and then loaded by the "load-config-file" command with an
+// empty argument, which probes config and init.<ext> along the resource
+// path: exactly what happens at start up without -q.
+s7_eval("(define (write-init-file) (let ((p (open-output-file (string-append (getenv \"HOME\") \"/.qe/init.scm\")))) (display \"(define init-marker 41)\\n(qe-set-var \\\"init-seen\\\" 5)\\n\" p) (close-output-port p) #t))", 0);
+s7_eval("(define init-written (write-init-file))", 0);
+s7_eval("(define init-before (if (defined? 'init-marker) #t #f))", 0);
+load_config_file("");
+s7_eval("(define init-marker-seen (if (defined? 'init-marker) (number->string init-marker) \"unbound\"))", 0);
+s7_eval("(define init-var-seen (qe-get-var \"init-seen\"))", 0);
+s7_eval("(emit \"init.scm: written=\" (object->string init-written) \" before=\" (object->string init-before) \" marker=\" init-marker-seen \" var=\" (number->string init-var-seen))", 0);
+
+// --- (a2) +load of a plain .scm ----------------------------------------
+// load-config-file with a FILE argument is the very function qe.c uses for
+// "+load file" on the command line: the extension picks the s7 loader.
+s7_eval("(define helper-before (if (defined? 'load-helper-marker) #t #f))", 0);
+load_config_file("qerc-tree/load-helper.scm");
+s7_eval("(define helper-marker (if (defined? 'load-helper-marker) (number->string load-helper-marker) \"unbound\"))", 0);
+s7_eval("(emit \"load: before=\" (object->string helper-before) \" marker=\" helper-marker \" var=\" (number->string (qe-get-var \"load-helper-seen\")))", 0);
+
+// --- (b) + (c) restricted .qerc.scm ------------------------------------
+// nothing in the tree has been opened yet, so no .qerc.scm was applied
+s7_eval("(define marker-before (qe-get-var \"qerc-marker\"))", 0);
+s7_eval("(quiet (lambda () (delete-file \"/tmp/qe-s7-qerc-must-not-exist.txt\")))", 0);
+s7_eval("(define qopened (qe-find-file \"qerc-tree/sub/a.txt\"))", 0);
+s7_eval("(define atext (qe-buffer-string))", 0);
+s7_eval("(define marker-after (qe-get-var \"qerc-marker\"))", 0);
+s7_eval("(define bumped (qe-get-var \"qerc-bumped\"))", 0);
+s7_eval("(define default-tab (qe-get-var \"default-tab-width\"))", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(define qerr (if (string? (qe--last-error)) (qe--last-error) \"\"))", 0);
+s7_eval("(define qerrors (qe-with-buffer \"*errors*\" (lambda () (qe-buffer-string))))", 0);
+s7_eval("(define qfs (if (quiet (lambda () (file-exists? \"/tmp/qe-s7-qerc-must-not-exist.txt\"))) #t #f))", 0);
+s7_eval("(emit \"qerc: opened=\" (object->string qopened) \" marker=\" (object->string marker-before) \"->\" (number->string marker-after) \" bumped=\" (number->string bumped) \" tab-width=\" (number->string default-tab))", 0);
+s7_eval("(emit \"qerc: unchanged=\" (object->string (equal? atext \"first line of a.txt\\nsecond line of a.txt\\n\")) \" file-created=\" (object->string qfs))", 0);
+// (qe--last-error) only holds the most recent record: the last rejected form
+s7_eval("(emit \"qerc: last-error-is-display=\" (object->string (has? qerr \"'display' is not available\")) \" mentions-file=\" (object->string (has? qerr \".qerc.scm:\")))", 0);
+s7_eval("(emit \"qerc: errors-buffer: delete-region=\" (object->string (has? qerrors \"qe-delete-region\")) \" open-output-file=\" (object->string (has? qerrors \"open-output-file\")) \" qe-insert=\" (object->string (has? qerrors \"qe-insert\")))", 0);
+s7_eval("(emit \"qerc: whitelist: display-refused=\" (object->string (has? qerrors \"'display' is not available\")) \" blocked-wording=\" (object->string (has? qerrors \"'qe-insert' is blocked\")))", 0);
+
+// --- (b2) a .qerc.scm with a syntax error ------------------------------
+// A broken .qerc.scm must never stop qe from opening the file: the read
+// error is reported in *errors* and the whole file is skipped.
+s7_eval("(define bopened (qe-find-file \"qerc-tree/bad/x.txt\"))", 0);
+s7_eval("(define btext (qe-buffer-string))", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(define berrors (qe-with-buffer \"*errors*\" (lambda () (qe-buffer-string))))", 0);
+s7_eval("(emit \"qerc-bad: opened=\" (object->string bopened) \" text-ok=\" (object->string (equal? btext \"broken line one\\nbroken line two\\n\")) \" applied=\" (object->string (qe-get-var \"bad-qerc\")) \" reported=\" (object->string (has? berrors \"bad/.qerc.scm\")))", 0);
+
+// --- (a3) --s7-load through a nested qe --------------------------------
+// The option only exists on the command line, so a nested qe is started.
+// Its output buffer is written next to this case's output file (inside the
+// temporary HOME of tests/s7/run.sh) and removed again afterwards.
+s7_eval("(define (dir-of path) (let loop ((i 0) (best 0)) (if (>= i (string-length path)) (substring path 0 best) (loop (+ i 1) (if (string=? (substring path i (+ i 1)) \"/\") (+ i 1) best)))))", 0);
+s7_eval("(define cli-out (string-append (dir-of (qe-buffer-file-name)) \"s7-cli-load.out\"))", 0);
+s7_eval("(quiet (lambda () (delete-file cli-out)))", 0);
+s7_eval("(define cli-cmd (string-append \"../../../qe -nw -q --s7-load qerc-tree/cli-helper.scm \" cli-out \" +load qerc-tree/cli-driver.qe </dev/null >/dev/null 2>&1\"))", 0);
+s7_eval("(define cli-status (system cli-cmd))", 0);
+s7_eval("(define cli-fopen (qe-find-file cli-out))", 0);
+s7_eval("(define cli-text (qe-buffer-string))", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(quiet (lambda () (delete-file cli-out)))", 0);
+s7_eval("(emit \"cli: status=\" (number->string cli-status) \" opened=\" (object->string cli-fopen) \" text=\" cli-text)", 0);
+
+// everything below is written by the final save; the .expected file holds
+// the same lines, so any change in behaviour shows up as a diff
+s7_eval("(emit \"done\")", 0);
+save_buffer();
+exit_qemacs();

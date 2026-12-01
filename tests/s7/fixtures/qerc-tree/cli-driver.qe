@@ -1,0 +1,11 @@
+// Driver for the nested qe run of tests/s7/cases/11_native_config_qerc.qe:
+// the parent case starts
+//   ./qe -nw -q --s7-load qerc-tree/cli-helper.scm <tmp>/s7-cli-load.out \
+//         +load qerc-tree/cli-driver.qe
+// and checks afterwards that this file could read what --s7-load defined.
+// If the CLI option did not run, cli-load-marker is unbound and the saved
+// file stays empty, which the parent case reports as a mismatch.
+
+s7_eval("(string-append \"cli=\" (number->string cli-load-marker) \"/\" (number->string (qe-get-var \"cli-load-seen\")))", 1);
+save_buffer();
+exit_qemacs();
