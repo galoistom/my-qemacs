@@ -92,6 +92,18 @@ off and the objects are built only for non-tiny targets).
 `make test-s7` and `tests/s7/run.sh` detect the static build (`nm -D ./qe`)
 and skip the plugin copy, so the same test suite covers both layouts.
 
+Build time: `vendor/s7.c` is a single 4.2 MB translation unit, so it takes
+about 30 s to compile with `-O2` and cannot be parallelised by `make -j`.
+It is only rebuilt after `make clean` or when `s7.c`/`s7.h` change; touching
+`qe.h` or `config.h` rebuilds just the five glue files (about 4 s). For a
+faster build use
+
+```sh
+make qe S7_OPT=-O1     # ~20 s instead of ~30 s for the s7 object
+```
+
+(the same knob exists in `plugins/s7/Makefile`).
+
 `qe.h` changes the ABI.  With the plugin layout, rebuild it after modifying
 `qe.h`; a stale `s7bridge.so` is rejected with
 

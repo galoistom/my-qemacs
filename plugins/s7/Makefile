@@ -13,9 +13,12 @@ VENDOR_OBJ  = vendor/s7.o
 OBJS        = qe_s7.o qe_s7_cmd.o qe_s7_prim.o qe_s7_hooks.o qe_s7_repl.o
 
 CC          ?= cc
+# vendored s7.c is a single 4.2MB translation unit: -O1 builds it twice as
+# fast as -O2 (`make S7_OPT=-O1`).
+S7_OPT      ?= -O2
 CFLAGS      = -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -DQE_MODULE \
               -I$(QEMACS_PATH) -Ivendor -I.
-S7_CFLAGS   = -O2 -fPIC -DWITH_MAIN=0 -DWITH_GMP=0 \
+S7_CFLAGS   = $(S7_OPT) -fPIC -DWITH_MAIN=0 -DWITH_GMP=0 \
               -DDISABLE_DEPRECATED=1
 LDFLAGS     = -shared
 LIBS        = -lm -ldl

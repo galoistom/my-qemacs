@@ -231,6 +231,10 @@ ifdef CONFIG_S7
          plugins/s7/vendor/s7.o
   CFLAGS+= -Iplugins/s7 -Iplugins/s7/vendor
   LIBS+= -lm
+  # vendored s7.c is a single 4.2MB translation unit: about 30s at -O2 and
+  # 20s at -O1 (it cannot be parallelised).  `make qe S7_OPT=-O1` trades a
+  # little Scheme speed for a faster build.
+  S7_OPT ?= -O2
 endif
 
 ifdef CONFIG_QSCRIPT
@@ -421,7 +425,7 @@ ifdef CONFIG_S7
 $(OBJS_DIR)/plugins/s7/vendor/s7.o: plugins/s7/vendor/s7.c plugins/s7/vendor/s7.h
 	$(echo) CC $(ECHO_CFLAGS) -o $@
 	$(cmd)  mkdir -p $(dir $@)
-	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) -DWITH_MAIN=0 -DWITH_GMP=0 \
+	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) $(S7_OPT) -DWITH_MAIN=0 -DWITH_GMP=0 \
 		-DDISABLE_DEPRECATED=1 -o $@ -c $<
 endif
 
