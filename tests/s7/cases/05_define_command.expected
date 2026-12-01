@@ -1,0 +1,15 @@
+sc-zero|0sc-one|ABsc-two|AABCsc-str|
+sc-mix|
+B
+Asc-ss|
+
+M-x: 0C
+sc-key sc-key
+reload: 1
+resig: E
+loop: C / D
+exists: command-exists
+proc-type: wrong-type-arg
+spec-three: invalid-command-spec
+spec-order: invalid-command-spec
+spec-v: invalid-command-spec

@@ -1,0 +1,67 @@
+// 06_keybindings: qe-bind / qe-unbind / qe-key-binding.
+//
+// qescript's global-set-key() (do_set_key) only writes a status line message
+// that a running script can neither see nor handle, and its return code
+// mapping even misses the unknown-command case.  These primitives raise
+// real, catchable Scheme errors instead.
+//
+// Note: QEmacs key strings are sequences of key names, so an unknown *word*
+// such as "C-c NoSuchKey" legitimately parses as the sequence C-c N o S ...
+// Only sequences QEmacs cannot encode at all ("C-xyz") are invalid.
+
+s7_eval("(define (qe-try thunk) (catch #t thunk (lambda args (car args))))", 0);
+
+// a built-in binding is visible through qe-key-binding
+s7_eval("(qe-key-binding \"C-a\")", 1);
+s7_eval("\" / \"", 1);
+s7_eval("(qe-key-binding \"C-c z\")", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// bind, query, unbind, query
+s7_eval("(qe-bind \"C-c m\" \"insert-char\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c m\")", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("(qe-unbind \"C-c m\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c m\")", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// binding again after unbind works
+s7_eval("(qe-bind \"C-c m\" \"newline\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c m\")", 1);
+s7_eval("(qe-unbind \"C-c m\")", 0);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// mode scoped binding: "c" is not the current mode, so the global lookup
+// does not see the binding but the explicit mode lookup does
+s7_eval("(qe-bind \"C-c n\" \"insert-char\" \"c\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c n\" \"c\")", 1);
+s7_eval("\" \"", 1);
+s7_eval("(qe-key-binding \"C-c n\")", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+// explicit errors instead of silent failures
+s7_eval("\"bad-key: \"", 1);
+s7_eval("(qe-try (lambda () (qe-bind \"C-xyz\" \"insert-char\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"empty-key: \"", 1);
+s7_eval("(qe-try (lambda () (qe-bind \"\" \"insert-char\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"bad-cmd: \"", 1);
+s7_eval("(qe-try (lambda () (qe-bind \"C-c u\" \"no-such-command\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"bad-mode: \"", 1);
+s7_eval("(qe-try (lambda () (qe-bind \"C-c x\" \"insert-char\" \"no-such-mode\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"query-bad-key: \"", 1);
+s7_eval("(qe-try (lambda () (qe-key-binding \"C-xyz\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+s7_eval("\"unbind-other-mode: \"", 1);
+s7_eval("(qe-try (lambda () (qe-unbind \"C-c n\" \"c\")))", 1);
+s7_eval("(qe-cmd \"newline\")", 0);
+
+save_buffer();
+exit_qemacs();
