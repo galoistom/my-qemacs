@@ -138,7 +138,21 @@ static const char elisp_keywords[] = {
 };
 
 static const char scheme_keywords[] = {
-    ""
+    /* R5RS / R7RS core syntax */
+    "define|define-syntax|define-values|define-record-type|"
+    "lambda|case-lambda|let|let*|letrec|letrec*|"
+    "let-values|let*-values|let-syntax|letrec-syntax|syntax-rules|"
+    "if|cond|case|and|or|when|unless|begin|do|"
+    "set!|quote|quasiquote|unquote|unquote-splicing|"
+    "delay|force|guard|parameterize|dynamic-wind|"
+    "call/cc|call-with-current-continuation|call-with-values|values|apply|eval|"
+    "else|=>|_|...|"
+    /* s7 extensions */
+    "define*|define-macro|define-macro*|define-constant|define-expansion|"
+    "lambda*|let-temporarily|"
+    "catch|throw|"
+    "load|require|provide|"
+    "inlet|sublet|curlet|rootlet|owlet|outlet|varlet|with-let|"
 };
 
 static const char racket_keywords[] = {

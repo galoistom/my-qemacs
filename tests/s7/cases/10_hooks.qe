@@ -1,0 +1,105 @@
+// 10_hooks: the Scheme side of the core editor hooks.
+//
+//   before-save       trims trailing blanks; a callback that raises must not
+//                     abort the save nor skip the callbacks that follow it
+//   after-save        appends a record to another buffer
+//   after-mode-change sets the buffer tab-width when a .c file is opened
+//   after-load-file   counts file loads
+//   qe-hooks          listing, append/prepend order, removal and errors
+//
+// The hooks are registered *before* the buffer is saved, so the first
+// save_buffer() below runs them; the log buffer is then copied into this
+// buffer and a second save writes everything out.
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define front (qe-buffer-name))", 0);
+
+// --- log buffer helpers -------------------------------------------------
+// after-save / before-save callbacks append their record to "*s7-log*"
+s7_eval("(define (log! text) (qe-with-buffer \"*s7-log*\" (lambda () (qe-goto-char (qe-point-max)) (qe-insert text \"\\n\"))))", 0);
+s7_eval("(define (oneline str) (list->string (map (lambda (c) (if (char=? c #\\newline) #\\| c)) (string->list str))))", 0);
+
+// --- hook callbacks -----------------------------------------------------
+// trims the blanks at the very end of the buffer, so the saved file proves
+// that the trimming callback ran even though an earlier callback raised
+s7_eval("(define (trim-blanks) (let loop ((n (qe-point-max))) (if (> n 0) (let ((ch (qe-buffer-string (- n 1) n))) (if (or (string=? ch \" \") (string=? ch \"\\t\")) (begin (qe-delete-region (- n 1) n) (loop (- n 1))))))))", 0);
+s7_eval("(define (boom) (car 5))", 0);
+s7_eval("(define before-count 0)", 0);
+s7_eval("(define after-count 0)", 0);
+s7_eval("(define loads 0)", 0);
+s7_eval("(define (before-record) (set! before-count (+ before-count 1)) (log! (string-append \"before#\" (number->string before-count))))", 0);
+s7_eval("(define (after-record) (set! after-count (+ after-count 1)) (log! (string-append \"after#\" (number->string after-count))))", 0);
+s7_eval("(define (after-record-first) (log! \"first-after\"))", 0);
+s7_eval("(define (count-load) (set! loads (+ loads 1)))", 0);
+s7_eval("(define (c-mode-tabs) (if (string=? (qe-mode) \"C\") (qe-set-var \"tab-width\" 2)))", 0);
+
+// --- registration -------------------------------------------------------
+// append? = #t: registration order is execution order.  boom runs first and
+// raises, which must neither stop before-record/trim-blanks nor the save.
+s7_eval("(define h1 (qe-add-hook 'before-save boom #t))", 0);
+s7_eval("(define h2 (qe-add-hook 'before-save before-record #t))", 0);
+s7_eval("(define h3 (qe-add-hook 'before-save trim-blanks #t))", 0);
+s7_eval("(define h4 (qe-add-hook 'after-save after-record #t))", 0);
+s7_eval("(define h5 (qe-add-hook 'after-mode-change c-mode-tabs))", 0);
+s7_eval("(define h6 (qe-add-hook 'after-load-file count-load #t))", 0);
+s7_eval("(emit \"add: \" (object->string h1) \" \" (object->string h2) \" \" (object->string h3) \" \" (object->string h4) \" \" (object->string h5) \" \" (object->string h6))", 0);
+
+// duplicate registration is a no-op, removal of an unknown proc is #f
+s7_eval("(define dup (qe-add-hook 'before-save boom #t))", 0);
+s7_eval("(emit \"hooks: before-save=\" (number->string (length (qe-hooks 'before-save))) \" \" \"after-save=\" (number->string (length (qe-hooks 'after-save))) \" \" \"after-mode-change=\" (number->string (length (qe-hooks 'after-mode-change))) \" \" \"after-load-file=\" (number->string (length (qe-hooks 'after-load-file))) \" all=\" (number->string (length (qe-hooks))))", 0);
+s7_eval("(define away (qe-remove-hook 'before-save trim-blanks))", 0);
+s7_eval("(define away2 (qe-remove-hook 'before-save trim-blanks))", 0);
+s7_eval("(define away3 (qe-remove-hook 'after-save (lambda () 1)))", 0);
+s7_eval("(emit \"remove: first=\" (object->string away) \" again=\" (object->string away2) \" unknown=\" (object->string away3) \" left=\" (number->string (length (qe-hooks 'before-save))))", 0);
+// put the trimming callback back, appended, so it runs last again
+s7_eval("(qe-add-hook 'before-save trim-blanks #t)", 0);
+
+// prepend is the default: after-record-first must run before after-record
+s7_eval("(qe-add-hook 'after-save after-record-first)", 0);
+s7_eval("(define ifirst (eq? (car (qe-hooks 'after-save)) after-record-first))", 0);
+s7_eval("(define ilast (eq? (car (qe-hooks 'before-save)) boom))", 0);
+s7_eval("(emit \"order: prepended-first=\" (object->string ifirst) \" appended-last=\" (object->string ilast))", 0);
+
+// --- errors -------------------------------------------------------------
+s7_eval("(define e1 (catch #t (lambda () (qe-add-hook 'not-a-hook car)) (lambda (type info) 'unknown-hook)))", 0);
+s7_eval("(define e2 (catch #t (lambda () (qe-add-hook 'before-save 42)) (lambda (type info) 'wrong-type-arg)))", 0);
+s7_eval("(define e3 (catch #t (lambda () (qe-remove-hook 'before-save \"str\")) (lambda (type info) 'wrong-type-arg)))", 0);
+s7_eval("(define e4 (catch #t (lambda () (qe-hooks 'after-everything)) (lambda (type info) 'unknown-hook)))", 0);
+s7_eval("(emit \"errors: \" (object->string e1) \" \" (object->string e2) \" \" (object->string e3) \" \" (object->string e4))", 0);
+
+// --- after-mode-change: open a .c file and check the buffer tab-width ---
+s7_eval("(define opened (qe-find-file \"qerc-tree/mode.c\"))", 0);
+s7_eval("(define cmode (qe-mode))", 0);
+s7_eval("(define ctab (qe-get-var \"tab-width\"))", 0);
+s7_eval("(define cloads loads)", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(define back (qe-buffer-name))", 0);
+s7_eval("(define ftab (qe-get-var \"tab-width\"))", 0);
+s7_eval("(emit \"mode: opened=\" (object->string opened) \" mode=\" cmode \" tab-width=\" (number->string ctab) \" front-tab-width=\" (number->string ftab) \" loads=\" (number->string cloads) \" back=\" (object->string (equal? back front)))", 0);
+
+// --- after-load-file: a second file, then a removed callback ------------
+s7_eval("(define (count-load-10) (set! loads (+ loads 10)))", 0);
+s7_eval("(qe-add-hook 'after-load-file count-load-10 #t)", 0);
+s7_eval("(qe-find-file \"qerc-tree/sub/a.txt\")", 0);
+s7_eval("(define atext (qe-buffer-string))", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(define loads2 loads)", 0);
+s7_eval("(define rmv (qe-remove-hook 'after-load-file count-load-10))", 0);
+s7_eval("(emit \"load: loads=\" (number->string loads2) \" removed=\" (object->string rmv) \" left=\" (number->string (length (qe-hooks 'after-load-file))) \" text-ok=\" (object->string (equal? atext \"first line of a.txt\\nsecond line of a.txt\\n\")))", 0);
+
+// --- before-save / after-save: run the hooks for real -------------------
+// the trailing blanks are what the trimming callback removes
+s7_eval("(qe-insert \"trimmed   \")", 0);
+save_buffer();
+
+// the log now holds the records of the first save: boom failed, the
+// callbacks after it still ran, and the file was written anyway
+s7_eval("(define t1 (qe-buffer-string))", 0);
+s7_eval("(emit \"save1: end=\" (object->string (substring t1 (- (string-length t1) 7) (string-length t1))) \" modified=\" (object->string (qe-buffer-modified?)))", 0);
+s7_eval("(define log1 (qe-with-buffer \"*s7-log*\" (lambda () (qe-buffer-string))))", 0);
+s7_eval("(emit \"log: \" (oneline log1))", 0);
+
+// the second save runs the hooks again (their records stay in the log; only
+// the content written by this save is checked by the test harness)
+save_buffer();
+exit_qemacs();

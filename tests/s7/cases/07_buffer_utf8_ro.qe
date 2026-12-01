@@ -1,0 +1,66 @@
+// 07_buffer_utf8_ro: text primitives on UTF-8 / CRLF data, read only
+// protection and qe-with-buffer state restoration (including the error
+// path).  qescript syntax: command names use underscores, strings are
+// C-like, s7 code lives inside s7_eval("...").
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define front (qe-buffer-name))", 0);
+
+// --- UTF-8 round trip: 中文 is 6 bytes in UTF-8 ---
+s7_eval("(qe-goto-char 0) (qe-insert \"中文\")", 0);
+s7_eval("(emit \"utf8: point=\" (number->string (qe-point)) \" bytes=\" (number->string (string-length (qe-buffer-string))) \" text=\" (qe-buffer-string 0 6))", 0);
+s7_eval("(emit \"utf8: chars=\" (number->string (qe-column-number 6)) \" char-after=\" (object->string (qe-char-after 0)))", 0);
+
+// --- insert/delete round trip, point bookkeeping ---
+s7_eval("(qe-goto-char 6) (qe-insert \"-tail-\")", 0);
+s7_eval("(emit \"insert: point=\" (number->string (qe-point)) \" len=\" (number->string (qe-point-max)))", 0);
+s7_eval("(emit \"delete: bytes=\" (number->string (qe-delete-region 6 12)) \" point=\" (number->string (qe-point)) \" slack=\" (qe-buffer-string 0 6))", 0);
+
+// --- CRLF fixture: read through a buffer, then come back ---
+s7_eval("(define crlf-open (qe-find-file \"crlf.txt\"))", 0);
+s7_eval("(define crlf-name (qe-buffer-name))", 0);
+s7_eval("(define crlf-str (qe-buffer-string))", 0);
+s7_eval("(define crlf-len (string-length crlf-str))", 0);
+s7_eval("(define crlf-ro (qe-read-only?))", 0);
+s7_eval("(define crlf-back (qe-switch-buffer front))", 0);
+s7_eval("(emit \"crlf: opened=\" (object->string crlf-open) \" name=\" crlf-name \" len=\" (number->string crlf-len) \" ro=\" (object->string crlf-ro) \" back=\" (object->string crlf-back))", 0);
+s7_eval("(emit \"crlf: eol-safe=\" (object->string (equal? crlf-str \"line one\\nline two\\n\")))", 0);
+
+// --- read only buffer: writing raises a catchable error ---
+s7_eval("(define ro-open (qe-find-file \".\"))", 0);
+s7_eval("(define ro-flag (qe-read-only?))", 0);
+s7_eval("(define ro-err (catch #t (lambda () (qe-insert \"x\") \"no-error\") (lambda (type info) (symbol->string type))))", 0);
+s7_eval("(define ro-del (catch #t (lambda () (qe-delete-region 0 1) \"no-error\") (lambda (type info) (symbol->string type))))", 0);
+s7_eval("(qe-switch-buffer front)", 0);
+s7_eval("(emit \"read-only: opened=\" (object->string ro-open) \" ro=\" (object->string ro-flag) \" insert=\" ro-err \" delete=\" ro-del \" now=\" (object->string (equal? (qe-buffer-name) front)))", 0);
+
+// --- qe-with-buffer: other buffer, same window, state restored ---
+s7_eval("(qe-with-buffer \"*log*\" (lambda () (qe-insert \"line one\\nline two\\n\")))", 0);
+s7_eval("(define wb-front (equal? (qe-buffer-name) front))", 0);
+s7_eval("(define wb-log (qe-with-buffer \"*log*\" (lambda () (qe-buffer-string))))", 0);
+s7_eval("(emit \"with-buffer: front=\" (object->string wb-front) \" text=\" (object->string (equal? wb-log \"line one\\nline two\\n\")))", 0);
+
+// the thunk raises: the error is caught, #f is returned, the editor state
+// (active window, buffer, point) is still restored and the partial write
+// done before the error is kept
+s7_eval("(define wb-raised (qe-with-buffer \"*log*\" (lambda () (qe-insert \"raised\\n\") (car 5))))", 0);
+s7_eval("(define wb-log2 (qe-with-buffer \"*log*\" (lambda () (qe-buffer-string))))", 0);
+s7_eval("(emit \"with-buffer: raised=\" (object->string wb-raised) \" front=\" (object->string (equal? (qe-buffer-name) front)) \" kept=\" (number->string (string-length wb-log2)))", 0);
+
+// --- variadic insert, save-buffer and kill-buffer ---
+s7_eval("(define mi (qe-insert \"x\" \"中\" \"y\"))", 0);
+s7_eval("(emit \"multi: point=\" (number->string mi) \" tail=\" (qe-buffer-string (- mi 5) mi))", 0);
+s7_eval("(define sb (qe-save-buffer))", 0);
+s7_eval("(emit \"save: bytes=\" (object->string (> sb 0)) \" modified=\" (object->string (qe-buffer-modified?)))", 0);
+s7_eval("(define created (qe-get-buffer-create \"*scratch-test*\"))", 0);
+s7_eval("(define k1 (qe-kill-buffer \"*scratch-test*\" #t))", 0);
+s7_eval("(define k2 (qe-kill-buffer \"*scratch-test*\" #t))", 0);
+s7_eval("(define k3 (catch #t (lambda () (qe-kill-buffer) \"no-error\") (lambda (type info) (symbol->string type))))", 0);
+s7_eval("(emit \"kill: created=\" created \" forced=\" (object->string k1) \" again=\" (object->string k2) \" modified-refused=\" k3 \" still-here=\" (object->string (equal? (qe-buffer-name) front)))", 0);
+
+// --- buffer introspection ---
+s7_eval("(emit \"buffer: modified=\" (object->string (qe-buffer-modified?)) \" file=\" (object->string (equal? (qe-buffer-file-name) (qe-with-buffer front (lambda () (qe-buffer-file-name))))) \" listed=\" (object->string (and (member front (qe-buffer-list)) #t)))", 0);
+s7_eval("(emit \"buffer: log-in-list=\" (object->string (and (member \"*log*\" (qe-buffer-list)) #t)) \" current-first=\" (object->string (length (qe-buffer-list))))", 0);
+
+save_buffer();
+exit_qemacs();

@@ -1,0 +1,55 @@
+// 08_search_regex: qe-search-forward, qe-re-search-forward with capture
+// groups and multi-byte patterns, qe-replace-string (which must not wait
+// for keyboard input).
+//
+// All text manipulation happens in a scratch buffer (*t08*) so that the
+// results of earlier checks cannot influence later ones.
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define (in-t08 thunk) (qe-with-buffer \"*t08*\" (lambda () (qe-delete-region 0 (qe-point-max)) (thunk))))", 0);
+s7_eval("(define text \"alpha beta gamma beta\\n\")", 0);
+
+// --- literal search, point moves to the end of the match ---
+s7_eval("(define s1 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (define m (qe-search-forward \"beta\")) (list m (qe-point)))))", 0);
+s7_eval("(define s2 (in-t08 (lambda () (qe-insert text) (qe-goto-char 10) (define m (qe-search-forward \"beta\")) (list m (qe-point)))))", 0);
+s7_eval("(define s3 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (qe-search-forward \"zeta\"))))", 0);
+s7_eval("(emit \"search: first=\" (object->string s1) \" second=\" (object->string s2) \" miss=\" (object->string s3))", 0);
+
+// --- no-move keeps point, bound limits the scan ---
+s7_eval("(define b1 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (define m (qe-search-forward \"gamma\" 100 #t)) (list m (qe-point)))))", 0);
+s7_eval("(define b2 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (qe-search-forward \"gamma\" 8))))", 0);
+s7_eval("(emit \"bound: no-move=\" (object->string b1) \" beyond=\" (object->string b2))", 0);
+
+// --- regexp with capture groups, case folding through the flag string ---
+s7_eval("(define r1 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (define m (qe-re-search-forward \"a(lpha) (b(eta))\")) (list m (qe-point)))))", 0);
+s7_eval("(define r2 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (qe-re-search-forward \"(GAMMA)\" 100 \"i\"))))", 0);
+s7_eval("(define r3 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (qe-re-search-forward \"(alpha)(zzz)?\"))))", 0);
+s7_eval("(define r4 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (qe-re-search-forward \"missing\"))))", 0);
+s7_eval("(define r5 (in-t08 (lambda () (qe-insert text) (qe-goto-char 0) (catch #t (lambda () (qe-re-search-forward \"a(b\")) (lambda (type info) (symbol->string type)))))))", 0);
+s7_eval("(emit \"regexp: groups=\" (object->string r1) \" icase=\" (object->string r2))", 0);
+s7_eval("(emit \"regexp: optional=\" (object->string r3) \" miss=\" (object->string r4) \" bad=\" r5)", 0);
+
+// --- multi byte pattern and match offsets (UTF-8: 1 CJK char = 3 bytes) ---
+s7_eval("(define u1 (in-t08 (lambda () (qe-insert \"中文x\") (qe-goto-char 0) (qe-re-search-forward \".(文)\"))))", 0);
+s7_eval("(define u2 (in-t08 (lambda () (qe-insert \"中文x\") (qe-goto-char 0) (qe-re-search-forward \"x\"))))", 0);
+s7_eval("(emit \"multibyte: dot-group=\" (object->string u1) \" after=\" (object->string u2))", 0);
+
+// --- replace-string is non interactive and works from point ---
+s7_eval("(define e1 (in-t08 (lambda () (qe-insert \"red green red green red\\n\") (qe-goto-char 0) (qe-replace-string \"red\" \"blue\") (qe-buffer-string))))", 0);
+s7_eval("(define e2 (in-t08 (lambda () (qe-insert \"green greengreen greenish green\\n\") (qe-goto-char 0) (qe-replace-string \"green\" \"cyan\" 1) (qe-buffer-string))))", 0);
+s7_eval("(emit \"replace: all=\" e1)", 0);
+s7_eval("(emit \"replace: words=\" e2)", 0);
+
+// --- kill ring: kill a region with the qescript command, read it back ---
+s7_eval("(qe-goto-char (qe-point-max)) (qe-insert \"KILLME\") (qe-set-mark (- (qe-point-max) 6)) (qe-goto-char (qe-point-max))", 0);
+kill_region();
+s7_eval("(define y1 (qe-yank-text))", 0);
+s7_eval("(define y2 (qe-yank-text 1))", 0);
+s7_eval("(define y3 (qe-yank-text 2))", 0);
+s7_eval("(define y4 (catch #t (lambda () (qe-yank-text 99)) (lambda (type info) (symbol->string type))))", 0);
+s7_eval("(define y5 (and (member \"*kill-1*\" (qe-buffer-list)) #t))", 0);
+s7_eval("(define y6 (and (member \"*kill-1*\" (qe-buffer-list #t)) #t))", 0);
+s7_eval("(emit \"yank: default=\" (object->string y1) \" one=\" (object->string y2) \" empty=\" (object->string y3) \" bad=\" y4 \" system-hidden=\" (object->string y5) \" system-listed=\" (object->string y6))", 0);
+
+save_buffer();
+exit_qemacs();

@@ -1,0 +1,70 @@
+// 09_vars_mode_ui: variable read/write through qe-get-var / qe-set-var
+// (a read only builtin must not silently succeed), qe-mode / qe-set-mode,
+// the UI primitives and a timer that edits a buffer.
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define front (qe-buffer-name))", 0);
+
+// --- variables ---
+s7_eval("(define v1 (qe-get-var \"default-tab-width\"))", 0);
+s7_eval("(define v2 (qe-set-var \"default-tab-width\" 7))", 0);
+s7_eval("(define v3 (qe-get-var \"default-tab-width\"))", 0);
+s7_eval("(define v4 (qe-set-var \"default-tab-width\" v1))", 0);
+s7_eval("(define v5 (object->string (qe-get-var \"no-such-variable-xyz\")))", 0);
+s7_eval("(define v6 (qe-set-var \"no-such-variable-xyz\" 7))", 0);
+s7_eval("(define v7 (qe-get-var \"no-such-variable-xyz\"))", 0);
+s7_eval("(emit \"var: get=\" (object->string v1) \" set=\" (object->string v2) \" new=\" (object->string v3) \" restore=\" (object->string v4) \" unknown=\" v5 \" create=\" (object->string v6) \"/\" (object->string v7))", 0);
+
+// read only builtins refuse to change but report #f instead of pretending
+s7_eval("(define ro1 (qe-set-var \"screen-width\" 42))", 0);
+s7_eval("(define ro2 (qe-set-var \"screen-height\" 42))", 0);
+s7_eval("(define ro3 (qe-set-var \"mode-name\" \"nonsense\"))", 0);
+s7_eval("(emit \"var: readonly=\" (object->string ro1) \"/\" (object->string ro2) \"/\" (object->string ro3) \" width-sane=\" (object->string (> (qe-get-var \"screen-width\") 0)) \" name=\" (qe-get-var \"mode-name\"))", 0);
+
+// --- modes ---
+s7_eval("(define m0 (qe-mode))", 0);
+s7_eval("(define m1 (qe-set-mode \"text\"))", 0);
+s7_eval("(define m2 (qe-set-mode \"no-such-mode\"))", 0);
+s7_eval("(define m3 (qe-set-mode \"c\"))", 0);
+s7_eval("(define m4 (qe-mode))", 0);
+s7_eval("(define m5 (qe-set-mode \"text\"))", 0);
+s7_eval("(define m6 (qe-mode))", 0);
+s7_eval("(emit \"mode: initial=\" m0 \" set-text=\" (object->string m1) \" unknown=\" (object->string m2) \" set-c=\" (object->string m3) \" c-mode=\" m4 \" back=\" (object->string m5) \" text=\" m6)", 0);
+
+// --- ui primitives: they must return #t and never touch the buffer ---
+s7_eval("(define u1 (qe-message \"hello from s7\"))", 0);
+s7_eval("(define u2 (qe-report-error \"deliberate error\"))", 0);
+s7_eval("(define u3 (qe-redraw))", 0);
+s7_eval("(define u4 (qe-set-style \"default\" \"color\" \"#ffffff\"))", 0);
+s7_eval("(define u5 (qe-define-color \"s7-test-color\" \"#123456\"))", 0);
+s7_eval("(emit \"ui: message=\" (object->string u1) \" error=\" (object->string u2) \" redraw=\" (object->string u3) \" style=\" (object->string u4) \" color=\" (object->string u5))", 0);
+
+// --- timers ---
+// delay 0 runs the thunk before returning (no event loop in a script)
+s7_eval("(define fired 0)", 0);
+s7_eval("(define t0 (qe-add-timer 0 (lambda () (set! fired (+ fired 1)) (qe-insert \"\\ntimer-ran\\n\"))))", 0);
+s7_eval("(define ttext (equal? (qe-buffer-string (- (qe-point-max) 11) (qe-point-max)) \"\\ntimer-ran\\n\"))", 0);
+s7_eval("(emit \"timer: fired=\" (number->string fired) \" id=\" (object->string t0) \" text=\" (object->string ttext))", 0);
+// a real timer cannot run before the event loop starts: cancel it again
+s7_eval("(define tid (qe-add-timer 60000 (lambda () (qe-insert \"never\"))))", 0);
+s7_eval("(define c1 (qe-cancel-timer tid))", 0);
+s7_eval("(define c2 (qe-cancel-timer tid))", 0);
+s7_eval("(define c3 (qe-cancel-timer 999999))", 0);
+s7_eval("(emit \"timer: id-integer=\" (object->string (integer? tid)) \" cancel=\" (object->string c1) \" again=\" (object->string c2) \" unknown=\" (object->string c3))", 0);
+
+// --- yank text: the kill ring is empty until something is killed ---
+s7_eval("(define y1 (qe-yank-text))", 0);
+s7_eval("(emit \"yank: empty=\" (object->string y1))", 0);
+
+// --- asynchronous minibuffer input ---
+// qe-read-string starts a minibuffer edit; the callback receives the string
+// on RET or #f when the input is canceled and the GC reference is released
+// in both cases.  Killing the minibuffer buffer cancels it deterministically
+// (a real terminal would need typed input, see the Wave 2 PTY test).
+s7_eval("(qe-read-string \"Test: \" (lambda (str) (qe-with-buffer \"*rs*\" (lambda () (qe-insert (if str str \"<canceled>\"))))))", 0);
+s7_eval("(define rs-pending (and (member \"*minibuf*\" (qe-buffer-list #t)) #t))", 0);
+s7_eval("(define rs-kill (qe-kill-buffer \"*minibuf*\" #t))", 0);
+s7_eval("(emit \"read-string: pending=\" (object->string rs-pending) \" canceled=\" (object->string rs-kill) \" callback=\" (qe-with-buffer \"*rs*\" (lambda () (qe-buffer-string))) \" front=\" (object->string (equal? (qe-buffer-name) front)))", 0);
+
+save_buffer();
+exit_qemacs();

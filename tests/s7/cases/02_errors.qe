@@ -1,0 +1,35 @@
+// 02_errors: no s7 failure may ever reach the terminal.  Every C -> Scheme
+// evaluation goes through s7_call_with_catch(); the handler reads the error
+// location from (owlet) and s7_format builds the message, which is routed to
+// *errors* / *messages* as "file:line: s7: message".
+//
+// (qe--last-error) returns exactly that record (an internal helper so the
+// test can assert its shape); the harness additionally requires stderr to be
+// empty, which proves no s7 output reached the process tty.
+
+// read / syntax error
+s7_eval("(car 5) (", 0);
+s7_eval("(qe--last-error)", 1);
+s7_eval("\"\\n\"", 1);
+
+// unbound variable
+s7_eval("(this-is-unbound)", 0);
+s7_eval("(qe--last-error)", 1);
+s7_eval("\"\\n\"", 1);
+
+// runtime type error
+s7_eval("(car 5)", 0);
+s7_eval("(qe--last-error)", 1);
+s7_eval("\"\\n\"", 1);
+
+// (display ...) and (write ...) output is captured into *messages*, it must
+// not be written to stdout/stderr either
+s7_eval("(display \"noise\")", 0);
+s7_eval("(write \"more\")", 0);
+
+// ... and the evaluator still works after all those failures
+s7_eval("(number->string (+ 1 2))", 1);
+s7_eval("\"\\n\"", 1);
+
+save_buffer();
+exit_qemacs();

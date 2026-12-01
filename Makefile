@@ -222,6 +222,17 @@ ifdef CONFIG_TREESITTER
   LIBS+= $(TREESITTER_LIBS) $(DLLIBS)
 endif
 
+ifdef CONFIG_S7
+  # s7 Scheme bridge compiled into qe (./configure --enable-s7).
+  # The same sources also build as a plugin (make s7-plugin); the plugin
+  # detects this static build and stays inert.
+  OBJS+= plugins/s7/qe_s7.o plugins/s7/qe_s7_cmd.o plugins/s7/qe_s7_prim.o \
+         plugins/s7/qe_s7_hooks.o plugins/s7/qe_s7_repl.o \
+         plugins/s7/vendor/s7.o
+  CFLAGS+= -Iplugins/s7 -Iplugins/s7/vendor
+  LIBS+= -lm
+endif
+
 ifdef CONFIG_QSCRIPT
   OBJS+= qscript.o eval.o
 endif
@@ -370,7 +381,17 @@ $(OBJS_DIR)/$(TARGET)_modules.o: $(OBJS_DIR)/$(TARGET)_modules.c Makefile
 	$(echo) CC $(ECHO_CFLAGS) -c $<
 	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) -o $@ -c $<
 
-$(OBJS_DIR)/$(TARGET)_modules.c: $(SRCS) Makefile config.mak
+# The module table depends on which optional modules are enabled.  Record the
+# s7 source list in a stamp so switching --enable-s7 on and off (or building
+# with `make CONFIG_S7=`) regenerates it instead of linking a stale table.
+MODULES_STAMP := $(OBJS_DIR)/modules.stamp
+
+$(MODULES_STAMP): force
+	$(cmd)  mkdir -p $(dir $@)
+	$(cmd)  printf '%s\n' "$(filter plugins/s7/%,$(SRCS))" | cmp -s - $@ || \
+		printf '%s\n' "$(filter plugins/s7/%,$(SRCS))" > $@
+
+$(OBJS_DIR)/$(TARGET)_modules.c: $(SRCS) Makefile config.mak $(MODULES_STAMP)
 	@echo creating $@
 	$(cmd)  mkdir -p $(dir $@)
 	@echo '/* This file was generated automatically */' > $@
@@ -393,6 +414,16 @@ $(OBJS_DIR)/$(TARGET)_modules.c: $(SRCS) Makefile config.mak
 	-@grep -h ^qe_module_exit $(SRCS)                   >> $@
 	@echo '#undef qe_module_exit'                       >> $@
 	@echo '}'                                           >> $@
+
+ifdef CONFIG_S7
+# vendored s7 needs its own compile flags (no main, no GMP) and must not
+# see -DQE_MODULE even when plugins are enabled
+$(OBJS_DIR)/plugins/s7/vendor/s7.o: plugins/s7/vendor/s7.c plugins/s7/vendor/s7.h
+	$(echo) CC $(ECHO_CFLAGS) -o $@
+	$(cmd)  mkdir -p $(dir $@)
+	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) -DWITH_MAIN=0 -DWITH_GMP=0 \
+		-DDISABLE_DEPRECATED=1 -o $@ -c $<
+endif
 
 $(OBJS_DIR)/cfb.o: cfb.c cfb.h fbfrender.h
 $(OBJS_DIR)/charset.o: charset.c wcwidth.c
@@ -648,6 +679,9 @@ endif
 ifdef CONFIG_HTML
 	$(INSTALL) -m 755 -s html2png$(EXE) $(DESTDIR)$(prefix)/bin
 endif
+ifdef CONFIG_S7
+	$(INSTALL) -m 644 plugins/s7/lib/qe-core.scm $(DESTDIR)$(datadir)/qe/qe-core.scm
+endif
 
 uninstall:
 	rm -f $(DESTDIR)$(prefix)/bin/qemacs$(EXE)   \
@@ -660,6 +694,7 @@ uninstall:
 	      $(DESTDIR)$(datadir)/qe/ligatures      \
 	      $(DESTDIR)$(datadir)/qe/tree-sitter/queries/*/highlights.scm \
 	      $(DESTDIR)$(prefix)/bin/tree-sitter-install \
+	      $(DESTDIR)$(datadir)/qe/qe-core.scm \
 	      $(DESTDIR)$(prefix)/bin/html2png$(EXE)
 
 rebuild:
@@ -667,6 +702,18 @@ rebuild:
 
 TAGS: force
 	etags *.[ch]
+
+# s7 Scheme plugin (see S7_SCHEME.md)
+.PHONY: s7-plugin install-s7-plugin test-s7
+
+s7-plugin:
+	$(MAKE) -C plugins/s7
+
+install-s7-plugin: s7-plugin
+	$(MAKE) -C plugins/s7 install
+
+test-s7: qe s7-plugin
+	bash tests/s7/run.sh
 
 # autotest target
 test:

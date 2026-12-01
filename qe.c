@@ -3100,6 +3100,8 @@ int edit_set_mode(EditState *s, ModeDef *m)
             s->offset_top = s->mode->backward_offset(s, s->offset_top);
         /* keep saved data in sync with last mode used for buffer */
         generic_save_window_data(s);
+        if (!(s->flags & (WF_MINIBUF | WF_POPUP)))
+            qe_run_hooks(s, QE_HOOK_AFTER_MODE_CHANGE);
     }
     return rc;
 }
@@ -9773,6 +9775,7 @@ int qe_load_file(EditState *s, const char *filename1, int lflags, int bflags)
         if (b->data_type == &raw_data_type)
             put_status(s, "(New file)");
         do_load_qerc(s, s->b->filename);
+        qe_run_hooks(s, QE_HOOK_AFTER_LOAD_FILE);
         return 2;
     } else {
         b->file_mode = st_mode = st.st_mode;
@@ -9831,6 +9834,9 @@ int qe_load_file(EditState *s, const char *filename1, int lflags, int bflags)
         }
         // XXX: problem if buffer is not attached to window
         do_load_qerc(s, s->b->filename);
+        qe_run_hooks(s, QE_HOOK_AFTER_LOAD_FILE);
+        if (!qe_check_window(qs, &s))
+            return -1;
 
         /* XXX: invalid place */
         edit_invalidate(s, 0);
@@ -9993,7 +9999,15 @@ static void put_save_message(EditState *s, const char *filename, int nb)
 
 void do_save_buffer(EditState *s)
 {
+    QEmacsState *qs = s->qs;
+    int nb;
+
     if (qe_check_buffer_file(s->b, CBF_SAVE) == CBF_PROMPT)
+        return;
+
+    qe_run_hooks(s, QE_HOOK_BEFORE_SAVE);
+    /* a hook may kill the buffer or the window */
+    if (!qe_check_window(qs, &s) || !qe_check_buffer(qs, &s->b))
         return;
 
     if (!s->b->modified) {
@@ -10001,7 +10015,10 @@ void do_save_buffer(EditState *s)
         put_status(s, "(No changes need to be saved)");
         return;
     }
-    put_save_message(s, s->b->filename, eb_save_buffer(s->b));
+    nb = eb_save_buffer(s->b);
+    put_save_message(s, s->b->filename, nb);
+    if (nb >= 0 && qe_check_window(qs, &s))
+        qe_run_hooks(s, QE_HOOK_AFTER_SAVE);
 }
 
 void do_write_file(EditState *s, const char *filename)
@@ -10066,8 +10083,14 @@ static void qe_check_buffer_file_key(QEmacsState *qs, EditBuffer *b, int ch, int
         break;
     case 's':
     do_save:
-        qe_ungrab_keys(qs);
-        put_save_message(s, b->filename, eb_save_buffer(b));
+        {
+            int nb;
+            qe_ungrab_keys(qs);
+            nb = eb_save_buffer(b);
+            put_save_message(s, b->filename, nb);
+            if (nb >= 0 && s && qe_check_window(qs, &s))
+                qe_run_hooks(s, QE_HOOK_AFTER_SAVE);
+        }
         break;
     case ' ':
     case 'd':
@@ -11690,26 +11713,216 @@ FILE *qe_open_resource_file(QEmacsState *qs, const char *name) {
 }
 
 /******************************************************/
+/* Extension hooks and pluggable config loaders */
+
+struct QEHookEntry {
+    QEHookFunc fn;
+    void *opaque;
+    struct QEHookEntry *next;
+};
+
+struct QEConfigLoaderEntry {
+    char *ext;                  /* lowercase, without the leading dot */
+    QEConfigLoaderFunc fn;
+    struct QEConfigLoaderEntry *next;
+};
+
+int qe_add_hook(QEmacsState *qs, QEHookId id, QEHookFunc fn, void *opaque)
+{
+    struct QEHookEntry *he, **pp;
+
+    if (!qs || !fn || (unsigned)id >= (unsigned)QE_HOOK_NB)
+        return -1;
+
+    /* silently ignore duplicate (function, opaque) registrations */
+    for (he = qs->hooks[id]; he != NULL; he = he->next) {
+        if (he->fn == fn && he->opaque == opaque)
+            return 0;
+    }
+
+    he = qe_mallocz(struct QEHookEntry);
+    if (!he)
+        return -1;
+    he->fn = fn;
+    he->opaque = opaque;
+    /* append to preserve registration order */
+    for (pp = &qs->hooks[id]; *pp != NULL; pp = &(*pp)->next)
+        continue;
+    *pp = he;
+    return 0;
+}
+
+void qe_remove_hook(QEmacsState *qs, QEHookId id, QEHookFunc fn, void *opaque)
+{
+    struct QEHookEntry **pp;
+
+    if (!qs || (unsigned)id >= (unsigned)QE_HOOK_NB)
+        return;
+    for (pp = &qs->hooks[id]; *pp != NULL; ) {
+        struct QEHookEntry *he = *pp;
+
+        if (he->fn == fn && he->opaque == opaque) {
+            *pp = he->next;
+            qe_free(&he);
+        } else {
+            pp = &he->next;
+        }
+    }
+}
+
+void qe_run_hooks(EditState *s, QEHookId id)
+{
+    QEmacsState *qs;
+    struct QEHookEntry *he, *snap;
+    int i, n;
+
+    if (!s || (unsigned)id >= (unsigned)QE_HOOK_NB)
+        return;
+    qs = s->qs;
+    if (!qs->hooks[id])
+        return;
+
+    /* iterate over a snapshot so that callbacks may add or remove hooks */
+    for (n = 0, he = qs->hooks[id]; he != NULL; he = he->next)
+        n++;
+    snap = qe_malloc_array(struct QEHookEntry, n);
+    if (!snap)
+        return;
+    for (i = 0, he = qs->hooks[id]; he != NULL && i < n; he = he->next)
+        snap[i++] = *he;
+    n = i;
+
+    for (i = 0; i < n; i++) {
+        snap[i].fn(s, snap[i].opaque);
+        /* a callback may have killed the window: stop the chain */
+        if (!qe_check_window(qs, &s))
+            break;
+    }
+    qe_free(&snap);
+}
+
+int qe_register_config_loader(QEmacsState *qs, const char *ext,
+                              QEConfigLoaderFunc fn)
+{
+    struct QEConfigLoaderEntry *cle, **pp;
+    char buf[32];
+
+    if (!qs || !ext || !fn)
+        return -1;
+    if (*ext == '.')
+        ext++;
+    if (!*ext || strlen(ext) >= sizeof(buf))
+        return -1;
+    qe_strtolower(buf, sizeof(buf), ext);
+
+    for (cle = qs->config_loaders; cle != NULL; cle = cle->next) {
+        if (strequal(cle->ext, buf)) {
+            /* update in place: never register the same extension twice */
+            cle->fn = fn;
+            return 0;
+        }
+    }
+
+    cle = qe_mallocz(struct QEConfigLoaderEntry);
+    if (!cle)
+        return -1;
+    cle->ext = qe_strdup(buf);
+    if (!cle->ext) {
+        qe_free(&cle);
+        return -1;
+    }
+    cle->fn = fn;
+    /* append to preserve registration order */
+    for (pp = &qs->config_loaders; *pp != NULL; pp = &(*pp)->next)
+        continue;
+    *pp = cle;
+    return 0;
+}
+
+static const char *qe_config_file_ext(const char *filename)
+{
+    const char *base = get_basename(filename);
+    const char *p = strrchr(base, '.');
+
+    if (!p || p == base || p[1] == '\0')
+        return NULL;
+    return p + 1;
+}
+
+static int qe_config_file_exists(const char *filename)
+{
+    struct stat st;
+
+    return stat(filename, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* Load a config file with the loader registered for its extension,
+ * falling back to the qescript parser. This is the single entry point
+ * used by +load, config and .qerc file loading. */
+int qe_dispatch_config_file(EditState *s, const char *filename, int restricted)
+{
+    QEmacsState *qs;
+    struct QEConfigLoaderEntry *cle;
+    const char *ext;
+
+    if (!s || !filename)
+        return -1;
+    qs = s->qs;
+    ext = qe_config_file_ext(filename);
+    if (ext) {
+        for (cle = qs->config_loaders; cle != NULL; cle = cle->next) {
+            if (!strcasecmp(cle->ext, ext))
+                return cle->fn(s, filename, restricted);
+        }
+    }
+    return parse_config_file(s, filename);
+}
+
+/******************************************************/
 
 void do_load_config_file(EditState *e, const char *file)
 {
     QEmacsState *qs = e->qs;
     FindFileState *ffst;
     char filename[MAX_FILENAME_SIZE];
+    struct QEConfigLoaderEntry *cle;
 
     if (file && *file) {
-        parse_config_file(e, file);
-        do_refresh(e);
+        qe_dispatch_config_file(e, file, 0);
+        if (qe_check_window(qs, &e))
+            do_refresh(e);
         return;
     }
 
     ffst = find_file_open(qs->res_path, "config", FF_PATH | FF_NODIR);
-    if (!ffst)
-        return;
-    while (find_file_next(ffst, filename, sizeof(filename)) == 0) {
-        parse_config_file(e, filename);
+    if (ffst) {
+        while (find_file_next(ffst, filename, sizeof(filename)) == 0) {
+            if (!qe_check_window(qs, &e))
+                break;
+            qe_dispatch_config_file(e, filename, 0);
+        }
+        find_file_close(&ffst);
     }
-    find_file_close(&ffst);
+
+    /* probe init.<ext> for each registered loader along the resource path */
+    for (cle = qs->config_loaders; cle != NULL; cle = cle->next) {
+        FindFileState *ffst1;
+        char pattern[64];
+
+        snprintf(pattern, sizeof(pattern), "init.%s", cle->ext);
+        ffst1 = find_file_open(qs->res_path, pattern, FF_PATH | FF_NODIR);
+        if (!ffst1)
+            continue;
+        while (find_file_next(ffst1, filename, sizeof(filename)) == 0) {
+            if (!qe_check_window(qs, &e))
+                break;
+            qs->active_window = e;
+            cle->fn(e, filename, 0);
+        }
+        find_file_close(&ffst1);
+        if (!qe_check_window(qs, &e))
+            break;
+    }
 }
 
 /* Load .qerc files in all parent directories of filename */
@@ -11717,6 +11930,7 @@ void do_load_config_file(EditState *e, const char *file)
 void do_load_qerc(EditState *e, const char *filename)
 {
     char buf[MAX_FILENAME_SIZE];
+    char qerc[MAX_FILENAME_SIZE];
     char *p = buf;
     QEmacsState *qs = e->qs;
     /* FIXME: should run script in restricted mode:
@@ -11728,14 +11942,31 @@ void do_load_qerc(EditState *e, const char *filename)
     EditState *saved = qs->active_window;
 
     for (;;) {
+        struct QEConfigLoaderEntry *cle;
+
         pstrcpy(buf, sizeof(buf), filename);
         p = strchr(p, '/');
         if (!p)
             break;
         p += 1;
         pstrcpy(p, buf + sizeof(buf) - p, ".qerc");
+        if (!qe_check_window(qs, &e))
+            break;
         qs->active_window = e;
         parse_config_file(e, buf);
+
+        /* probe .qerc.<ext> next to .qerc for each registered loader */
+        for (cle = qs->config_loaders; cle != NULL; cle = cle->next) {
+            if (!qe_check_window(qs, &e))
+                break;
+            pstrcpy(qerc, sizeof(qerc), buf);
+            pstrcat(qerc, sizeof(qerc), ".");
+            pstrcat(qerc, sizeof(qerc), cle->ext);
+            if (qe_config_file_exists(qerc)) {
+                qs->active_window = e;
+                cle->fn(e, qerc, 1);
+            }
+        }
     }
     if (qe_check_window(qs, &saved))
         qs->active_window = saved;
@@ -12892,7 +13123,7 @@ static int qe_init(QEmacsState *qs, int argc, char **argv)
             }
             if (strequal(arg, "+load")) {
                 /* load script file */
-                parse_config_file(s, argv[i++]);
+                qe_dispatch_config_file(s, argv[i++], 0);
                 s = qs->active_window;
                 continue;
             }
@@ -12974,6 +13205,22 @@ int main(int argc, char **argv)
 
     if (free_everything) {
         /* free all structures for valgrind */
+        while (qs->config_loaders) {
+            struct QEConfigLoaderEntry *cle = qs->config_loaders;
+            qs->config_loaders = cle->next;
+            qe_free(&cle->ext);
+            qe_free(&cle);
+        }
+        {
+            int h;
+            for (h = 0; h < (int)QE_HOOK_NB; h++) {
+                while (qs->hooks[h]) {
+                    struct QEHookEntry *he = qs->hooks[h];
+                    qs->hooks[h] = he->next;
+                    qe_free(&he);
+                }
+            }
+        }
         while (qs->first_window) {
             EditState *e = qs->first_window;
             edit_close(&e);

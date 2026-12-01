@@ -1,0 +1,34 @@
+// 01_basic: arithmetic, tail recursion, s7-eval-buffer, s7-eval-last-sexp
+// and loading a helper .scm through *load-path*.
+//
+// qescript syntax: one statement per line, ';' terminated, command names use
+// underscores instead of dashes.  s7_eval(EXPR, 1) inserts the result at
+// point, s7_eval(EXPR, 0) only reports it on the status line.
+
+// a buffer containing Scheme code: evaluate it and replace the buffer with
+// the result (s7-eval-buffer with a prefix argument)
+s7_eval("(string-append \"(define (sq x) (* x x)) (sq 12)\")", 1);
+s7_eval_buffer(1);
+s7_eval("\"\\n\"", 1);
+
+// plain arithmetic
+s7_eval("(number->string (+ 1 2))", 1);
+s7_eval("\"\\n\"", 1);
+
+// tail recursion must not grow the evaluation stack
+s7_eval("(number->string (let loop ((n 0) (acc 0)) (if (= n 1000) acc (loop (+ n 1) (+ acc n)))))", 1);
+s7_eval("\"\\n\"", 1);
+
+// *load-path* search: write a helper module into ~/.qe (the harness uses an
+// isolated HOME) and load it by base name, which s7 resolves through the
+// load path built from qs->res_path
+s7_eval("(begin (define helper (string-append (getenv \"HOME\") \"/.qe/qe-s7-helper.scm\")) (call-with-output-file helper (lambda (p) (write '(define (helper-times-7 x) (* x 7)) p))) (load \"qe-s7-helper.scm\") (number->string (helper-times-7 6)))", 1);
+s7_eval("\"\\n\"", 1);
+
+// s7-eval-last-sexp: scan back over plain text and evaluate the last datum
+s7_eval("(string-append \"last sexp: \" \"(+ 20 21)\")", 1);
+s7_eval_last_sexp(1);
+s7_eval("\"\\n\"", 1);
+
+save_buffer();
+exit_qemacs();

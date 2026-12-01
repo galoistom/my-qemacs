@@ -1,0 +1,129 @@
+// 12_stdlib_e2e: plugins/s7/lib/qe-core.scm (L3) end to end.
+//
+// A real little plugin is written *only* with the qe-core.scm DSL:
+//
+//   save-excursion       the box command reads its line without moving
+//                        point, and the before-save hook trims the tail of
+//                        the buffer, point/mark restored either way
+//   define-command       insert-box-comment (doc string, #:spec, #:keys) and
+//                        tidy-region, with the argument list of the command
+//                        spelled out in the macro call; the macro also
+//                        defines the procedure, so trim-trailing-blank-lines
+//                        can be used as a hook callback
+//   add-hook!/remove-hook!  trim-trailing-blank-lines on 'before-save
+//   when-mode            per-mode tab-width for C buffers
+//   global-set-key       C-c z
+//   local-set-key        C-c y in C mode only
+//   with-current-buffer  a scratch buffer
+//   aliases              point point-max goto-char mark set-mark! bol eol
+//                        buffer-string insert delete-region buffer-name
+//                        switch-buffer find-file save-buffer get-var
+//                        set-var! set-style! define-color! message redraw
+//
+// The plugin proper (plugin-banner + plugin-marker) lives in its own file,
+// ~/mini-plugin.scm, written here and loaded with the *native* s7 `load':
+// qe-core.scm must not shadow any s7/R5RS binding, so `car', `append',
+// `error', `read', `write', `load' and the absence of `delete' are checked
+// explicitly.
+
+s7_eval("(define (emit . args) (qe-goto-char (qe-point-max)) (qe-insert (apply string-append args) \"\\n\"))", 0);
+s7_eval("(define (ok v) (if v \"ok\" \"FAIL\"))", 0);
+s7_eval("(define front (qe-buffer-name))", 0);
+
+// --- 1. the library is loaded and provides macros, DSL and aliases ------
+s7_eval("(emit \"lib: version=\" qe-core-version)", 0);
+s7_eval("(emit \"lib: macros=\" (ok (and (defined? 'save-excursion) (defined? 'with-current-buffer) (defined? 'define-command) (defined? 'when-mode))) \" dsl=\" (ok (and (defined? 'global-set-key) (defined? 'local-set-key) (defined? 'get-var) (defined? 'set-var!) (defined? 'set-style!) (defined? 'define-color!) (defined? 'add-hook!) (defined? 'remove-hook!))) \" aliases=\" (ok (and (defined? 'point) (defined? 'point-max) (defined? 'goto-char) (defined? 'mark) (defined? 'set-mark!) (defined? 'bol) (defined? 'eol) (defined? 'goto-line) (defined? 'line-number) (defined? 'column-number) (defined? 'char-after) (defined? 'buffer-string) (defined? 'insert) (defined? 'delete-region) (defined? 'replace-string) (defined? 'search-forward) (defined? 're-search-forward) (defined? 'buffer-file-name) (defined? 'buffer-modified?) (defined? 'read-only?) (defined? 'buffer-list) (defined? 'write-file) (defined? 'mode) (defined? 'set-mode!) (defined? 'redraw) (defined? 'message))))", 0);
+
+// --- 2. nothing of s7 / R5RS was shadowed -------------------------------
+s7_eval("(emit \"native: car=\" (object->string (car (list 1 2))) \" append=\" (object->string (append (list 1) (list 2))) \" list=\" (object->string (list 1 2)) \" delete=\" (ok (not (defined? 'delete))))", 0);
+s7_eval("(emit \"native: error=\" (object->string (catch #t (lambda () (error 'test \"ok\")) (lambda (type info) info))) \" read=\" (object->string (read (open-input-string \"(a b)\"))) \" write=\" (object->string (with-output-to-string (lambda () (write \"hi\")))))", 0);
+
+// --- 3. a plugin file loaded with the native `load' ---------------------
+// The file uses the DSL (define-command with a #:spec directive) and is
+// evaluated by s7 itself, in the normal rootlet.
+s7_eval("(define plugin-file (string-append (getenv \"HOME\") \"/mini-plugin.scm\"))", 0);
+s7_eval("(define plugin-source (string-append \"(define-command (plugin-banner)\\n\" \"  \\\"Insert a line from the loaded plugin file\\\"\\n\" \"  #:spec \\\"\\\"\\n\" \"  (insert \\\"mini-plugin.scm loaded\\\\n\\\"))\\n\" \"(define plugin-marker 99)\\n\"))", 0);
+s7_eval("(define (write-plugin-file) (let ((p (open-output-file plugin-file))) (display plugin-source p) (close-output-port p) #t))", 0);
+s7_eval("(define plugin-written (write-plugin-file))", 0);
+s7_eval("(define plugin-loaded (load plugin-file))", 0);
+s7_eval("(emit \"plugin: written=\" (object->string plugin-written) \" load=\" (ok plugin-loaded) \" marker=\" (number->string plugin-marker) \" command=\" (object->string (qe-cmd \"plugin-banner\")))", 0);
+
+// --- 4. define-command + save-excursion: a boxed comment ----------------
+// #:keys binds the new command globally at definition time.
+s7_eval("(define box-width 46)", 0);
+s7_eval("(define (repeat-string ch n) (if (<= n 0) \"\" (make-string n ch)))", 0);
+s7_eval("(define (line-text pos) (save-excursion (goto-char pos) (buffer-string (bol) (eol))))", 0);
+s7_eval("(define (box-rule) (repeat-string #\\; box-width))", 0);
+s7_eval("(define (box-middle text) (let ((pad (- box-width 5 (string-length text)))) (string-append \";; \" text (repeat-string #\\space (if (< pad 0) 0 pad)) \";;\")))", 0);
+s7_eval("(define-command (insert-box-comment) \"Replace the current line with a boxed comment\" #:spec \"\" #:keys \"C-c b\" (let ((start (bol)) (text (line-text (point)))) (delete-region start (eol)) (goto-char start) (insert (box-rule) \"\\n\" (box-middle text) \"\\n\" (box-rule) \"\\n\") (message \"s7: boxed comment\")))", 0);
+s7_eval("(emit \"box: line-number=\" (number->string (line-number)) \" column=\" (number->string (column-number)))", 0);
+s7_eval("(insert \"a line to box\")", 0);
+s7_eval("(qe-cmd \"insert-box-comment\")", 0);
+s7_eval("(emit \"box: point-moved=\" (ok (= (point) (point-max))) \" last-line=\" (object->string (line-text (- (point-max) 1))))", 0);
+
+// --- 5. define-command: a region filler (point/mark made explicit) ------
+s7_eval("(define (blank-char? c) (or (char=? c #\\space) (char=? c #\\tab) (char=? c #\\newline) (char=? c #\\return)))", 0);
+s7_eval("(define (split-words text) (let loop ((chars (string->list text)) (cur '()) (acc '())) (cond ((null? chars) (reverse (if (null? cur) acc (cons (list->string (reverse cur)) acc)))) ((blank-char? (car chars)) (loop (cdr chars) '() (if (null? cur) acc (cons (list->string (reverse cur)) acc)))) (else (loop (cdr chars) (cons (car chars) cur) acc)))))", 0);
+s7_eval("(define fill-width 60)", 0);
+s7_eval("(define (fill-words words) (let loop ((ws words) (line \"\") (lines '())) (cond ((null? ws) (reverse (if (string=? line \"\") lines (cons line lines)))) ((string=? line \"\") (loop (cdr ws) (car ws) lines)) ((<= (+ (string-length line) 1 (string-length (car ws))) fill-width) (loop (cdr ws) (string-append line \" \" (car ws)) lines)) (else (loop ws \"\" (cons line lines))))))", 0);
+s7_eval("(define (join-lines lines) (if (null? lines) \"\" (apply string-append (map (lambda (line) (string-append line \"\\n\")) lines))))", 0);
+s7_eval("(define-command (tidy-region) \"Re-fill the region (mark..point) to 60 columns\" #:spec \"\" (let ((start (min (mark) (point))) (end (max (mark) (point)))) (if (= start end) (message \"s7: empty region\") (let ((filled (join-lines (fill-words (split-words (buffer-string start end)))))) (delete-region start end) (goto-char start) (insert filled) (set-mark! start) (message \"s7: region tidied\")))))", 0);
+s7_eval("(define fill-start (point-max))", 0);
+s7_eval("(insert \"alpha beta  gamma\\ndelta epsilon\\n\")", 0);
+s7_eval("(define fill-end (point-max))", 0);
+s7_eval("(goto-char fill-start) (set-mark! fill-end)", 0);
+s7_eval("(qe-cmd \"tidy-region\")", 0);
+s7_eval("(emit \"fill: text=\" (object->string (buffer-string fill-start (point))) \" point-at-end=\" (ok (= (point) (+ fill-start (string-length \"alpha beta gamma delta epsilon\\n\")))) \" mark-at-start=\" (ok (= (mark) fill-start)))", 0);
+
+// --- 6. key bindings through the DSL ------------------------------------
+s7_eval("(global-set-key \"C-c z\" 'tidy-region)", 0);
+s7_eval("(local-set-key \"C-c y\" 'tidy-region \"C\")", 0);
+s7_eval("(emit \"keys: defcmd=\" (object->string (qe-key-binding \"C-c b\")) \" global=\" (object->string (qe-key-binding \"C-c z\")) \" local-C=\" (object->string (qe-key-binding \"C-c y\" \"C\")) \" local-only=\" (ok (not (qe-key-binding \"C-c y\"))))", 0);
+
+// --- 7. with-current-buffer ---------------------------------------------
+s7_eval("(define scratch (with-current-buffer \"*mini-scratch*\" (insert \"scratch\") (buffer-string)))", 0);
+s7_eval("(emit \"with-current-buffer: text=\" (object->string scratch) \" back=\" (ok (equal? (buffer-name) front)))", 0);
+
+// --- 8. when-mode: the callback tests the mode, not the registration ----
+s7_eval("(when-mode \"C\" (set-var! 'tab-width 2))", 0);
+s7_eval("(define opened (find-file \"qerc-tree/mode.c\"))", 0);
+s7_eval("(define c-mode (mode)) (define c-tab (get-var 'tab-width))", 0);
+s7_eval("(define back (switch-buffer front))", 0);
+s7_eval("(emit \"when-mode: opened=\" (object->string opened) \" mode=\" c-mode \" tab-width=\" (number->string c-tab) \" back=\" (ok back) \" front-tab-width=\" (number->string (get-var 'tab-width)))", 0);
+
+// --- 9. variables, styles and the UI ------------------------------------
+s7_eval("(emit \"config: style=\" (object->string (set-style! 'comment \"color\" \"#336699\")) \" color=\" (object->string (define-color! 'mini-green \"#00ff00\")) \" set-var!=\" (object->string (set-var! 'tab-width 6)) \" get-var=\" (number->string (get-var 'tab-width)) \" message=\" (object->string (message \"hello\")) \" redraw=\" (object->string (redraw)))", 0);
+
+// --- 10. save-excursion restores point and mark after an error ----------
+s7_eval("(goto-char 3) (set-mark! 5)", 0);
+s7_eval("(define sx-error (catch #t (lambda () (save-excursion (goto-char (point-max)) (set-mark! (point-max)) (car 5))) (lambda (type info) 'raised)))", 0);
+s7_eval("(define sx-point (point)) (define sx-mark (mark))", 0);
+s7_eval("(emit \"save-excursion: error=\" (object->string sx-error) \" point=\" (ok (= sx-point 3)) \" mark=\" (ok (= sx-mark 5)))", 0);
+
+// --- 11. add-hook!/remove-hook! and a real before-save callback ---------
+// The hook drops trailing blanks and empty lines, keeping exactly one final
+// newline, and it edits the buffer with save-excursion.
+// define-command also defines the procedure, which is what makes it usable
+// as a hook callback below
+s7_eval("(define-command (trim-trailing-blank-lines) \"Drop trailing blanks and empty lines, keep one final newline\" #:spec \"\" (save-excursion (let loop ((n (point-max))) (if (> n 0) (let ((ch (buffer-string (- n 1) n))) (if (or (string=? ch \" \") (string=? ch \"\\t\") (string=? ch \"\\n\")) (begin (delete-region (- n 1) n) (loop (- n 1))))))) (let ((m (point-max))) (if (> m 0) (begin (goto-char m) (insert \"\\n\"))))))", 0);
+s7_eval("(add-hook! 'before-save trim-trailing-blank-lines)", 0);
+s7_eval("(define (second-callback) (message \"s7: second\"))", 0);
+s7_eval("(add-hook! 'before-save second-callback #t)", 0);
+s7_eval("(emit \"hooks: count=\" (number->string (length (qe-hooks 'before-save))) \" procedure=\" (ok (procedure? trim-trailing-blank-lines)) \" removed=\" (object->string (remove-hook! 'before-save second-callback)) \" left=\" (number->string (length (qe-hooks 'before-save))))", 0);
+
+// The trailing blanks and empty lines below are removed by the before-save
+// callback, which is what the .expected file proves.
+//
+// Both paths run the hooks: (qe-cmd "save-buffer") goes through
+// do_save_buffer(), and the qe-save-buffer primitive (the (save-buffer)
+// alias) runs the same before-save/after-save hooks around eb_save_buffer.
+// The second save is a no-op for the trimming hook and reports the same
+// byte count.
+s7_eval("(insert \"\\n\\n   \\n\")", 0);
+s7_eval("(define dirty-size (point-max))", 0);
+s7_eval("(qe-cmd \"save-buffer\")", 0);
+s7_eval("(define hooked-size (point-max))", 0);
+s7_eval("(define primitive-bytes (save-buffer))", 0);
+s7_eval("(emit \"save: dirty=\" (number->string dirty-size) \" hooked=\" (number->string hooked-size) \" primitive=\" (number->string primitive-bytes) \" trimmed=\" (ok (and (< hooked-size dirty-size) (= primitive-bytes hooked-size))))", 0);
+save_buffer();
+exit_qemacs();

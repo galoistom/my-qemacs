@@ -1,0 +1,21 @@
+s7 Scheme interpreter, vendored for the QEmacs s7 bridge plugin.
+
+  version : 11.9
+  date    : 16-Nov-2026 (S7_DATE in s7.h)
+  license : BSD-0 (public domain equivalent)
+  origin  : https://ccrma.stanford.edu/software/s7/s7.tar.gz
+  fetched : 2026-12-01
+
+Files are unmodified upstream copies.  Do not patch them: the bridge relies
+on the public s7 API only (s7_call_with_catch, s7_open_output_function,
+s7_set_begin_hook, ...).  To upgrade, replace s7.c and s7.h with a newer
+upstream release and refresh the checksums below.
+
+  sha256  s7.c  64893f84c871274d7b7d0f7a34fb43c937fd3abf9299daf475a5734638c81c57
+  sha256  s7.h  1c596cfa23a94c775379f858cbe10a801d59727a5cb305a6baa167618aed9b8d
+
+Compile flags used by plugins/s7/Makefile:
+
+  -DWITH_MAIN=0     no standalone main()
+  -DWITH_GMP=0      no GMP bignums (libm only)
+  -DDISABLE_DEPRECATED=1

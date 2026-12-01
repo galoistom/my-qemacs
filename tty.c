@@ -946,9 +946,19 @@ static void tty_read_handler(void *opaque)
     QEEvent ev1, *ev = qe_event_clear(&ev1);
     u8 buf[1];
     int ch, len, n1, n2, pending, shift;
+    ssize_t n;
 
-    if (read(fileno(s->STDIN), buf, 1) != 1)
+    n = read(fileno(s->STDIN), buf, 1);
+    if (n != 1) {
+        /* EOF means the input is gone (closed terminal, pipe, or /dev/null).
+           select() keeps reporting EOF as readable, so returning here would
+           make the event loop spin at 100% CPU forever: request an exit
+           instead.  In raw mode a real terminal sends C-d as a byte, so
+           n == 0 only happens when the input really is closed. */
+        if (n == 0)
+            url_exit(qs->up);
         return;
+    }
 
     if (qs->trace_buffer)
         qe_trace_bytes(qs, buf, 1, EB_TRACE_TTY);

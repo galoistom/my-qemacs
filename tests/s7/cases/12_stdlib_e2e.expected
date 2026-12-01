@@ -1,0 +1,20 @@
+lib: version=1.0.0
+lib: macros=ok dsl=ok aliases=ok
+native: car=1 append=(1 2) list=(1 2) delete=ok
+native: error=("ok") read=(a b) write="\"hi\""
+mini-plugin.scm loaded
+plugin: written=#t load=ok marker=99 command=#<unspecified>
+box: line-number=7 column=0
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; a line to box                            ;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+box: point-moved=ok last-line=";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;"
+alpha beta gamma delta epsilon
+fill: text="alpha beta gamma delta epsilon\n" point-at-end=ok mark-at-start=ok
+keys: defcmd="insert-box-comment" global="tidy-region" local-C="tidy-region" local-only=ok
+with-current-buffer: text="scratch" back=ok
+when-mode: opened=#t mode=C tab-width=2 back=ok front-tab-width=4
+config: style=#t color=#t set-var!=#t get-var=6 message=#t redraw=#t
+save-excursion: error=raised point=ok mark=ok
+hooks: count=2 procedure=ok removed=#t left=1
+save: dirty=956 hooked=950 primitive=950 trimmed=ok
