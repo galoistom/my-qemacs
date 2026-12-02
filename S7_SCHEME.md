@@ -117,7 +117,18 @@ layout also on a plain process exit, through a `dlclose` destructor).
 ## Quick start
 
 Write `~/.qe/init.scm`.  It is loaded at start up, after `qe-core.scm`, so
-the macros and aliases below are already available:
+the macros and aliases below are already available.  A complete, commented
+example modelled on a real Emacs `simple.el` is in
+[`examples/init.scm`](examples/init.scm): variables, Dracula-ish colours,
+the `C-c w` window prefix tree, per-mode settings, a `before-save`
+whitespace trimmer and a custom `duplicate-line` command.  Copy it with
+
+```sh
+install -d ~/.qe
+install -m 644 plugins/s7/lib/qe-core.scm ~/.qe/   # the standard library
+install -m 644 examples/init.scm ~/.qe/init.scm    # the configuration
+```
+
 
 ```scheme
 ;; ~/.qe/init.scm -- run once when qe starts (no qescript wrapper needed)
