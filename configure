@@ -77,9 +77,8 @@ bigendian="no"
 
 tiny_only="no"
 tiny="yes"
-# GUI support is opt-in: nothing graphical is built unless --enable-x11 is
-# given (and the headers are found).  The HTML renderer works in the
-# terminal, so it stays enabled by default.
+# X11 is opt-in; the Raylib frontend is a separate make qegui target.
+# The HTML renderer works in the terminal, so it stays enabled by default.
 x11="no"
 xv="auto"
 xshm="auto"
@@ -257,8 +256,9 @@ echo "  --disable-plugins        disable plugins support"
 echo "  --disable-ffmpeg         disable ffmpeg support"
 echo "  --enable-treesitter      enable tree-sitter support"
 echo "  --disable-treesitter     disable tree-sitter support"
-echo "  --enable-s7              compile s7 Scheme support into qe (default no)"
-echo "  --disable-s7             do not compile s7 Scheme support into qe"
+echo "  --enable-s7              build s7 Scheme into the non-tiny editor"
+echo "  --disable-s7             do not build in s7 Scheme [default]"
+echo "                           build it separately with make s7-plugin"
 echo "  --tiny-only              only build the very small version"
 echo "  --with-ffmpegdir=DIR     find ffmpeg sources and libraries in DIR"
 echo "                           for audio/video/image support"
@@ -647,6 +647,7 @@ echo "  version          " `$cc --version | head -n 1`
 echo "  cpu               $cpu"
 echo "  targetos          $targetos"
 echo "Tiny build          $tiny"
+echo "Tiny-only build     $tiny_only"
 echo "X11 support         $x11"
 if test "$x11" = "yes" ; then
   echo "Xvideo support      $xv"
@@ -659,6 +660,8 @@ echo "Graphical HTML      $html"
 echo "Memory mapped files $mmap"
 echo "Unlocked I/O        $unlockio"
 echo "Plugins support     $plugins"
+echo "s7 Scheme (static)  $s7"
+echo "Tree-sitter support $treesitter"
 echo "Bidir support       $bidir"
 echo "All kmaps           $kmaps"
 echo "All modes           $modes"
@@ -900,3 +903,9 @@ else
 fi
 
 rm -f $TMPC $TMPO $TMPS $TMPH $TMPE $TMPMAK
+
+echo ""
+echo "Run $make to build the configured targets, or $make help to list targets."
+if test "$s7" = "no" && test "$plugins" = "yes" && test "$tiny_only" = "no" ; then
+    echo "Optional s7 Scheme plugin: $make s7-plugin (not built by default)."
+fi

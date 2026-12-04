@@ -3,8 +3,9 @@
 QEmacs can be extended with the [s7](https://ccrma.stanford.edu/software/s7/)
 Scheme interpreter.  There are two ways to get it:
 
-* **plugin (default)** — the bridge is built as a dynamic plugin, so the `qe`
-  binary itself is unchanged: `~/.qe/s7bridge.so` is `dlopen`ed at start up;
+* **optional plugin** — the default `qe` build does not include s7.
+  Build and install the plugin separately; if plugin loading is enabled,
+  `~/.qe/s7bridge.so` is `dlopen`ed at start up;
 * **static** — `./configure --enable-s7` compiles the same sources into `qe`,
   so there is no shared object to build, install or keep in sync.
 
@@ -15,14 +16,14 @@ Scheme code can drive the editor (insert, search, replace, switch buffers,
 run any built-in command) and Scheme procedures can be registered as native
 QEmacs commands that appear in `M-x` completion and can be bound to keys.
 
-Two targets are out of scope: the graphics front end (`xqe`, X11) and the
-tiny build (`tqe`).  Neither contains nor loads any s7 code.
+The build and test instructions below cover the terminal editor (`qe`).
+The tiny build (`tqe`) does not include s7.
 
 ## Architecture
 
 s7 is vendored unmodified (`plugins/s7/vendor/s7.c`, version 11.9, BSD-0,
-zero patches, checksums in `vendor/UPSTREAM.txt`) and is compiled into the
-plugin only.  Everything the bridge needs comes from the public s7 API:
+zero patches, checksums in `vendor/UPSTREAM.txt`) and is compiled into either
+the plugin or the editor itself.  Everything the bridge needs comes from the public s7 API:
 `s7_call_with_catch`, `s7_open_output_function`, `s7_set_begin_hook`,
 `s7_register_*`.  Upgrading s7 means replacing `s7.c`/`s7.h`.
 
@@ -48,7 +49,7 @@ TTY display and never writes to the process `stderr`.
 
 ## Build and install
 
-### Plugin (default, no core rebuild)
+### Optional plugin (no core rebuild)
 
 ```sh
 make s7-plugin          # builds plugins/s7/s7bridge.so

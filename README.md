@@ -1,7 +1,14 @@
 # Quick Emacs (QEmacs)
 
-Welcome to QEmacs! A small but powerful UNIX editor with many features
-that even big editors lack.
+This is `my-qemacs`, an experimental fork of [QEmacs](https://github.com/qemacs/qemacs),
+a small UNIX editor with Emacs-style commands and key bindings. The fork adds:
+
+- [Ido-style minibuffer completion](notes/ido-mode.md): type to filter, press
+  `C-o` to show candidates, and use `C-s` / `C-r` to cycle through them.
+- [s7 Scheme scripting](S7_SCHEME.md): a REPL, editor commands and hooks, and
+  an [example configuration](examples/init.scm).
+- An experimental Raylib frontend (`qegui`), built separately from the
+  terminal editor and the X11 frontend.
 
 ## Quick Description
 
@@ -53,12 +60,29 @@ package for image parsing.
 
 ## Building QEmacs
 
-* Launch the custom configuration script `./configure`. You can list the
-available options by typing `./configure --help`.
+To build and run the terminal editor:
 
-* Type `make` to compile qemacs and its associated tools.
+```sh
+./configure
+make qe
+./qe
+```
 
-* Type `make install` as root to install it in **/usr/local**.
+`./configure --help` lists build options. The configuration summary reports
+whether static s7, plugin loading, X11, and Tree-sitter are enabled. After
+configuration, `make help` shows the current settings and build targets.
+
+- **s7 Scheme (static):** run `./configure --enable-s7`, then `make qe`.
+  The default build does not include s7. With plugin loading enabled, use
+  `make install-s7-plugin` to build and install the optional plugin in `~/.qe`
+  instead. See [the s7 guide](S7_SCHEME.md) for setup and examples.
+- **X11:** run `./configure --enable-x11`, then `make xqe`.
+- **Experimental Raylib frontend:** with Nim and Raylib installed, run
+  `make qegui` after configuration. It does not require `--enable-x11`.
+
+Run `make` to build all configured default targets, or `make install` to
+install them under the configured prefix (`/usr/local` by default). The
+terminal end-to-end tests are available via `make test-ido` and `make test-s7`.
 
 ## QEmacs Documentation
 

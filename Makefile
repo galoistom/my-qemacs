@@ -792,17 +792,28 @@ colortest:
 	tests/xterm-colour-chart.py
 	tests/7936-colors.sh
 
+.PHONY: help
 help:
 	@echo "Usage: make [targets] [BUILD_ALL=1] [DEBUG=1] [VERBOSE=1]"
-	@echo "targets:"
-	@echo "  all [default]: build the distribution files for all configured versions"
-	@echo "  qe: build the terminal version qe"
-	@echo "  xqe: build the X11 version xqe"
-	@echo "  tqe: build the tiny version tqe"
-	@echo "  debug: build an unoptimized debug version of qe named qe_debug"
-	@echo "  xxx_debug: build an unoptimized debug version of the xxx target"
-	@echo "flags:"
+	@echo "Configuration (run ./configure --help for options):"
+	@echo "  X11 support         $(if $(CONFIG_X11),yes,no)"
+	@echo "  Plugins support     $(if $(CONFIG_DLL),yes,no)"
+	@echo "  s7 Scheme (static)  $(if $(CONFIG_S7),yes,no)"
+	@echo "  Tree-sitter support $(if $(CONFIG_TREESITTER),yes,no)"
+	@echo "Targets:"
+	@echo "  all [default]: build the configured targets ($(TARGETS))"
+	@echo "  qe: build the terminal editor"
+	@echo "  xqe: build the X11 editor (./configure --enable-x11)"
+	@echo "  tqe: build the tiny editor (no s7 Scheme)"
+	@echo "  qegui: build the experimental Raylib frontend (requires Nim and Raylib)"
+	@echo "  libqe: build the embeddable static library (libqe.a)"
+	@echo "  s7-plugin: build the optional s7 plugin (requires plugin support to load)"
+	@echo "  install-s7-plugin: build and install the plugin into ~/.qe"
+	@echo "  test-ido, test-s7: run the terminal PTY test suites"
+	@echo "  debug, qe_debug: build an unoptimized terminal editor with debug info"
+	@echo "Flags:"
 	@echo "  BUILD_ALL=1  rebuild some distribution files: ligatures kmaps charsets"
+	@echo "  S7_OPT=-O1   use a lower optimization level for the vendored s7 interpreter"
 	@echo "  VERBOSE=1    show complete commands instead of abbreviated ones"
 
 force:
