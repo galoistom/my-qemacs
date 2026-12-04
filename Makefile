@@ -328,7 +328,8 @@ RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null || echo -L/opt/hom
 FREETYPE_CFLAGS := $(shell pkg-config --cflags freetype2 2>/dev/null || echo -I/opt/homebrew/include/freetype2)
 FREETYPE_LIBS   := $(shell pkg-config --libs freetype2 2>/dev/null || echo -L/opt/homebrew/lib -lfreetype)
 NIM ?= nim
-NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim gui/renderer.nim gui/font_raster.nim
+NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim \
+            gui/renderer.nim gui/font_raster.nim gui/cursor_trail.nim
 ifeq (,$(DEBUG_SUFFIX))
   NIM_FLAGS := -d:release --mm:arc
 else

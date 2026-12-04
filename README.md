@@ -122,6 +122,24 @@ change a mode-local binding, or `qe-unbind` to remove an old global shortcut.
 Full-screen shell programs may capture keyboard shortcuts; Ctrl-wheel still
 zooms. `gui-current-font-size` is read-only and excludes DPI scaling.
 
+Set font files and the optional white cursor trail in the same `init.scm`:
+
+```scheme
+(qe-set-var "gui-font-file" "~/.local/share/fonts/CascadiaMono.ttf")
+(qe-set-var "gui-italic-font-file" "~/.local/share/fonts/CascadiaMonoItalic.ttf")
+(qe-set-var "gui-icon-font-file" "~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf")
+(qe-set-var "gui-cursor-trail" 180)       ; duration in ms; 0 disables it
+(qe-set-var "gui-cursor-trail-threshold" 2) ; minimum jump in cells
+```
+
+Use scalable font files (not family names). Empty or unusable paths fall
+back to automatic selection; when a regular font is explicitly selected and
+no italic face is specified, the regular face is used for italic text too.
+`gui-icon-font-file` takes priority over `QEGUI_ICON_FONT`. Face changes are
+applied without a restart when set in the running editor. The example init
+opts into the Kitty-inspired trail; without a setting it is off. The white
+caret always appears at the real insertion point; only the tail animates.
+
 `M-x shell` closes its buffer and returns to the previous buffer when the
 shell exits normally. Compilation and shell command output remain available.
 

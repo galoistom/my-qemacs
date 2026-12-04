@@ -1,7 +1,7 @@
 import std/[os, math, tables]
 when defined(linux):
   import std/[osproc, strutils]
-import raylib_ffi, qe_ffi, font_raster
+import raylib_ffi, qe_ffi, font_raster, cursor_trail
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
@@ -23,19 +23,22 @@ type
     dpiScale*: float32
     fontScale*: float32
     fontSize: int
+    fontRevision: cuint
 
     clipX*, clipY*, clipW*, clipH*: cint
     clipActive*: bool
 
     cursorX*, cursorY*, cursorW*, cursorH*: cint
     cursorVisible*: bool
+    trail: CursorTrail
+    cursorClip: CursorRect
     lastInputTime*: float64
     pictures: Table[pointer, RlTexture2D]
 
     fontPathRegular*: string
     fontPathItalic*: string
     fontPathIcons*: string
-    iconFontOverride, iconWarningShown: bool
+    warnIconWithoutPrimary: bool
     clipboardBuf*: string
 
 var gRenderer*: GuiRenderer
@@ -70,9 +73,26 @@ when defined(linux):
     except OSError:
       discard  # fontconfig is optional; the built-in font still works
 
+proc usableFont(path, setting: string): string =
+  if path.len > 0:
+    let expanded = expandTilde(path)
+    if isScalableFontFile(expanded):
+      return expanded
+    stderr.writeLine("qegui: " & setting & ": cannot load " & path & "; using automatic font selection")
+
+proc configuredFont(face: cint, setting: string): string =
+  let path = qe_embed_font_file(face)
+  if path != nil:
+    result = usableFont($path, setting)
+
 proc findEditorFonts*(r: var GuiRenderer) =
-  r.fontPathRegular = firstExistingFont(["CascadiaMono.ttf", "CascadiaCode.ttf"])
-  r.fontPathItalic = firstExistingFont(["CascadiaMonoItalic.ttf", "CascadiaCodeItalic.ttf"])
+  r.fontPathRegular = configuredFont(QE_EMBED_FONT_FACE_REGULAR, "gui-font-file")
+  r.fontPathItalic = configuredFont(QE_EMBED_FONT_FACE_ITALIC, "gui-italic-font-file")
+  let customRegular = r.fontPathRegular.len > 0
+  if not customRegular:
+    r.fontPathRegular = firstExistingFont(["CascadiaMono.ttf", "CascadiaCode.ttf"])
+    if r.fontPathItalic.len == 0:
+      r.fontPathItalic = firstExistingFont(["CascadiaMonoItalic.ttf", "CascadiaCodeItalic.ttf"])
 
   when defined(macosx):
     let home = getHomeDir()
@@ -85,13 +105,14 @@ proc findEditorFonts*(r: var GuiRenderer) =
         "/System/Library/Fonts/Monaco.ttf",
         "/System/Library/Fonts/Supplemental/Andale Mono.ttf",
       ])
-    if r.fontPathItalic.len == 0 and splitFile(r.fontPathRegular).name in ["CascadiaMono", "CascadiaCode"]:
+    if not customRegular and r.fontPathItalic.len == 0 and
+        splitFile(r.fontPathRegular).name in ["CascadiaMono", "CascadiaCode"]:
       let regular = splitFile(r.fontPathRegular)
       r.fontPathItalic = firstExistingFont([regular.dir / (regular.name & "Italic" & regular.ext)])
   elif defined(linux):
     if r.fontPathRegular.len == 0:
       r.fontPathRegular = matchSystemFont("Cascadia Mono,monospace:style=Regular")
-    if r.fontPathItalic.len == 0 and r.fontPathRegular.len > 0:
+    if not customRegular and r.fontPathItalic.len == 0 and r.fontPathRegular.len > 0:
       let regular = splitFile(r.fontPathRegular)
       if regular.dir.len > 0:
         r.fontPathItalic = matchSystemFont("Cascadia Mono,monospace:slant=italic")
@@ -99,9 +120,13 @@ proc findEditorFonts*(r: var GuiRenderer) =
   if r.fontPathItalic.len == 0:
     r.fontPathItalic = r.fontPathRegular
 
-  r.fontPathIcons = getEnv("QEGUI_ICON_FONT")
-  r.iconFontOverride = r.fontPathIcons.len > 0
-  if not r.iconFontOverride:
+  let iconPath = qe_embed_font_file(QE_EMBED_FONT_FACE_ICONS)
+  if iconPath != nil and iconPath[0] != '\0':
+    r.fontPathIcons = usableFont($iconPath, "gui-icon-font-file")
+  else:
+    r.fontPathIcons = usableFont(getEnv("QEGUI_ICON_FONT"), "QEGUI_ICON_FONT")
+  r.warnIconWithoutPrimary = r.fontPathIcons.len > 0
+  if r.fontPathIcons.len == 0:
     const iconNames = ["SymbolsNerdFontMono-Regular.ttf", "CascadiaMonoNF.ttf",
                       "HackNerdFontMono-Regular.ttf"]
     r.fontPathIcons = firstExistingFont(iconNames)
@@ -158,6 +183,7 @@ proc endTextureModeIfActive*(r: var GuiRenderer) =
 
 proc recreateRenderTexture*(r: var GuiRenderer, w, h: cint) =
   r.endTextureModeIfActive()
+  r.trail.cancel()
   if r.rtValid:
     unloadRenderTexture(r.rt)
     r.rtValid = false
@@ -185,12 +211,19 @@ proc updateFontScale*(r: var GuiRenderer): bool =
   result = scale != r.fontScale
   r.fontScale = scale
 
-proc syncFontSize*(r: var GuiRenderer, qs: ptr QEmacsState) =
+proc syncFontSettings*(r: var GuiRenderer, qs: ptr QEmacsState) =
   let size = int(qe_embed_font_size())
-  if size == r.fontSize:
+  let revision = qe_embed_font_revision()
+  let facesChanged = revision != r.fontRevision
+  if size == r.fontSize and not facesChanged:
     return
+  if facesChanged:
+    r.fontRevision = revision
+    r.findEditorFonts()
   r.fontSize = size
-  if r.updateFontScale():
+  let scaleChanged = r.updateFontScale()
+  if scaleChanged or facesChanged:
+    r.trail.cancel()
     r.endTextureModeIfActive()
     qe_embed_invalidate_fonts(qs)
     qe_embed_refresh(qs)
@@ -200,6 +233,7 @@ proc syncFontSize*(r: var GuiRenderer, qs: ptr QEmacsState) =
 proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
   r.fontSize = int(qe_embed_font_size())
+  r.fontRevision = qe_embed_font_revision()
   discard r[].updateFontScale()
   r[].findEditorFonts()
 
@@ -277,11 +311,10 @@ proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr
   let slot = cast[ptr FontSlot](alloc0(sizeof(FontSlot)))
   slot.pixelSize = pxSize
   slot.isFallback = not slot.raster.openRasterFont(fontPath, r.fontPathRegular, r.fontPathIcons, pxSize)
-  if r.iconFontOverride and not r.iconWarningShown and not slot.raster.hasIcons():
-    let reason = if slot.isFallback: "no usable primary font" else: "cannot load font"
-    stderr.writeLine("qegui: QEGUI_ICON_FONT (" & r.fontPathIcons & "): " & reason)
-    r.iconWarningShown = true
   if slot.isFallback:
+    if r.warnIconWithoutPrimary:
+      stderr.writeLine("qegui: cannot use the configured icon font with the built-in bitmap font")
+      r.warnIconWithoutPrimary = false
     slot.rlFont = getFontDefault()
     if not isFontValid(slot.rlFont) or slot.rlFont.baseSize <= 0:
       dealloc(slot)
@@ -376,10 +409,15 @@ proc cbCursorAt(userData: pointer, x, y, w, h: cint) {.cdecl.} =
     cw = -cw
   if cw <= 0:
     cw = max(2.cint, cint(round(9.0f * r.dpiScale)))
+  let ch = max(1.cint, h)
+  r.cursorClip = if r.clipActive: (r.clipX, r.clipY, r.clipW, r.clipH)
+                 else: (0.cint, 0.cint, r.renderW, r.renderH)
+  r.trail.track((cx, y, cw, ch), r.cursorClip, getTime(),
+                qe_embed_cursor_trail_ms(), qe_embed_cursor_trail_threshold())
   r.cursorX = cx
   r.cursorY = y
   r.cursorW = cw
-  r.cursorH = max(1.cint, h)
+  r.cursorH = ch
   r.cursorVisible = true
   r.needsRedraw = true
 
@@ -452,6 +490,26 @@ proc makeCallbacks*(r: var GuiRenderer): QEEmbedDisplayCallbacks =
     on_release_picture: cbReleasePicture,
   )
 
+proc drawTrail(r: GuiRenderer, tail: TrailSample, scale: float32, cx, cy, cw, ch: cint) =
+  let tip = RlVector2(x: tail.x / scale, y: tail.y / scale)
+  let head = RlVector2(x: float32(cx) + float32(cw) * 0.5f,
+                       y: float32(cy) + float32(ch) * 0.5f)
+  let dx = head.x - tip.x
+  let dy = head.y - tip.y
+  let length = sqrt(dx * dx + dy * dy)
+  if length < 1.0f:
+    return
+  let width = float32(min(cw, ch)) * 0.53f / length
+  let a = RlVector2(x: head.x - dy * width, y: head.y + dx * width)
+  let b = RlVector2(x: head.x + dy * width, y: head.y - dx * width)
+  let (x, y, w, h) = r.cursorClip
+  if w <= 0 or h <= 0:
+    return
+  beginScissorMode(cint(round(float32(x) / scale)), cint(round(float32(y) / scale)),
+                  cint(round(float32(w) / scale)), cint(round(float32(h) / scale)))
+  drawTriangle(tip, a, b, RlColor(r: 255, g: 255, b: 255, a: uint8(round(145.0f * tail.opacity))))
+  endScissorMode()
+
 proc presentFrame*(r: var GuiRenderer) =
   r.endTextureModeIfActive()
   let sw = getScreenWidth()
@@ -489,14 +547,19 @@ proc presentFrame*(r: var GuiRenderer) =
     let ch = max(2.cint, cint(round(cfloat(r.cursorH) / scale)))
 
     let focused = isWindowFocused()
+    if not focused or qe_embed_cursor_trail_ms() == 0:
+      r.trail.cancel()
+    let tail = r.trail.sample(now)
     let idle = now - r.lastInputTime
-    let blinkOn = (not focused) or (idle < 0.6) or (int((idle - 0.6) * 2.0) mod 2 == 0)
+    let blinkOn = (idle < 0.6) or (int((idle - 0.6) * 2.0) mod 2 == 0)
     if focused:
-      if blinkOn:
-        drawRectangle(cx, cy, cw, ch, RlColor(r: 0x50'u8, g: 0xfa'u8, b: 0x7b'u8, a: 95'u8))
-        drawRectangleLines(cx, cy, cw, ch, RlColor(r: 0x50'u8, g: 0xfa'u8, b: 0x7b'u8, a: 220'u8))
+      if tail.opacity > 0.0f:
+        r.drawTrail(tail, scale, cx, cy, cw, ch)
+      if blinkOn or tail.opacity > 0.0f:
+        drawRectangle(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 95))
+        drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 255))
     else:
-      drawRectangleLines(cx, cy, cw, ch, RlColor(r: 0x62'u8, g: 0x72'u8, b: 0xa4'u8, a: 200'u8))
+      drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 155))
 
   endDrawing()
   r.needsRedraw = false

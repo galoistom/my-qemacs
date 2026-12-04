@@ -62,6 +62,9 @@ type
     on_release_picture*: proc(userData, id: pointer) {.cdecl.}
 
 const
+  QE_EMBED_FONT_FACE_REGULAR* = 0.cint
+  QE_EMBED_FONT_FACE_ITALIC* = 1.cint
+  QE_EMBED_FONT_FACE_ICONS* = 2.cint
   QE_EMBED_FONT_BOLD* = 0x0010.cint
   QE_EMBED_FONT_ITALIC* = 0x0020.cint
   QE_EMBED_FONT_UNDERLINE* = 0x0100.cint
@@ -94,6 +97,10 @@ proc qe_embed_refresh*(qs: ptr QEmacsState) {.importc, qeImport.}
 proc qe_embed_invalidate_fonts*(qs: ptr QEmacsState) {.importc, qeImport.}
 proc qe_embed_font_size*(): cint {.importc, qeImport.}
 proc qe_embed_zoom_font*(steps: cint) {.importc, qeImport.}
+proc qe_embed_font_file*(face: cint): cstring {.importc, qeImport.}
+proc qe_embed_font_revision*(): cuint {.importc, qeImport.}
+proc qe_embed_cursor_trail_ms*(): cint {.importc, qeImport.}
+proc qe_embed_cursor_trail_threshold*(): cint {.importc, qeImport.}
 proc qe_embed_send_char*(qs: ptr QEmacsState, codepoint: uint32, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_special_key*(qs: ptr QEmacsState, key: QEEmbedSpecialKey, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_mouse*(qs: ptr QEmacsState, evKind, x, y, button, mods: cint) {.importc, qeImport.}

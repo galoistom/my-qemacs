@@ -29,6 +29,14 @@
 (set-var! 'default-tab-width 4)       ; (setq-default tab-width 4)
 (set-var! 'default-fill-column 80)    ; (setq-default fill-column 80)
 
+;;; qegui 专用：白色光标拖尾，设为 0 即关闭。可选字体设置接受字体文件路径。
+(when (qe-get-var "gui-cursor-trail")
+  ;; (qe-set-var "gui-font-file" "~/.local/share/fonts/CascadiaMono.ttf")
+  ;; (qe-set-var "gui-italic-font-file" "~/.local/share/fonts/CascadiaMonoItalic.ttf")
+  ;; (qe-set-var "gui-icon-font-file" "~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf")
+  (qe-set-var "gui-cursor-trail" 180)
+  (qe-set-var "gui-cursor-trail-threshold" 2))
+
 ;;; electric-pair-mode：输入 ( 自动补 ) —— QEmacs 的 auto-pair
 (set-var! 'auto-pair 1)
 

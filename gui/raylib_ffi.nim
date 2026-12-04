@@ -192,6 +192,9 @@ proc getClipboardText*(): cstring {.importc: "GetClipboardText", rlImport.}
 proc setClipboardText*(text: cstring) {.importc: "SetClipboardText", rlImport.}
 proc fileExists*(fileName: cstring): bool {.importc: "FileExists", rlImport.}
 
+proc beginScissorMode*(x, y, width, height: cint) {.importc: "BeginScissorMode", rlImport.}
+proc endScissorMode*() {.importc: "EndScissorMode", rlImport.}
+proc drawTriangle*(a, b, c: RlVector2, color: RlColor) {.importc: "DrawTriangle", rlImport.}
 proc rlEnableScissorTest*() {.importc: "rlEnableScissorTest", rlglImport.}
 proc rlDisableScissorTest*() {.importc: "rlDisableScissorTest", rlglImport.}
 proc rlScissor*(x, y, width, height: cint) {.importc: "rlScissor", rlglImport.}

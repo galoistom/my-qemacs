@@ -14,6 +14,35 @@ enum { GUI_FONT_MIN = 8, GUI_FONT_MAX = 36, GUI_FONT_DEFAULT = 15 };
 static int gui_font_size = GUI_FONT_DEFAULT;
 static int gui_zoom_step = 2;
 static int gui_current_font_size = GUI_FONT_DEFAULT;
+static char *gui_font_file, *gui_italic_font_file, *gui_icon_font_file;
+static unsigned int gui_font_revision;
+static int gui_cursor_trail_ms;
+static int gui_cursor_trail_threshold = 2;
+
+unsigned int qe_embed_font_revision(void)
+{
+    return gui_font_revision;
+}
+
+const char *qe_embed_font_file(int face)
+{
+    switch (face) {
+    case QE_EMBED_FONT_FACE_REGULAR: return gui_font_file;
+    case QE_EMBED_FONT_FACE_ITALIC:  return gui_italic_font_file;
+    case QE_EMBED_FONT_FACE_ICONS:   return gui_icon_font_file;
+    default: return NULL;
+    }
+}
+
+int qe_embed_cursor_trail_ms(void)
+{
+    return gui_cursor_trail_ms;
+}
+
+int qe_embed_cursor_trail_threshold(void)
+{
+    return gui_cursor_trail_threshold;
+}
 
 int qe_embed_font_size(void)
 {
@@ -33,11 +62,21 @@ void qe_embed_zoom_font(int steps)
     }
 }
 
-static QVarType set_gui_zoom_var(qe__unused__ EditState *s, VarDef *vp,
+static QVarType set_gui_number(qe__unused__ EditState *s, VarDef *vp,
                                  void *ptr, const char *str, int num)
 {
-    int is_size = ptr == &gui_font_size;
+    int lo = 1, hi = GUI_FONT_MAX - GUI_FONT_MIN;
     long n = num;
+
+    if (ptr == &gui_font_size) {
+        lo = GUI_FONT_MIN;
+        hi = GUI_FONT_MAX;
+    } else if (ptr == &gui_cursor_trail_ms) {
+        lo = 0;
+        hi = 1000;
+    } else if (ptr == &gui_cursor_trail_threshold) {
+        hi = 32;
+    }
 
     if (str) {
         const char *end;
@@ -45,26 +84,56 @@ static QVarType set_gui_zoom_var(qe__unused__ EditState *s, VarDef *vp,
         if (end == str || *end)
             return VAR_INVALID;
     }
-    if (n < (is_size ? GUI_FONT_MIN : 1)
-    ||  n > (is_size ? GUI_FONT_MAX : GUI_FONT_MAX - GUI_FONT_MIN)) {
+    if (n < lo || n > hi) {
         return VAR_INVALID;
     }
     if (*(int *)ptr != n) {
         *(int *)ptr = (int)n;
         vp->modified = 1;
     }
-    if (is_size)
+    if (ptr == &gui_font_size)
         qe_embed_zoom_font(0);
     return VAR_NUMBER;
 }
 
-static VarDef gui_zoom_vars[] = {
-    G_VAR_F("gui-font-size", gui_font_size, VAR_NUMBER, VAR_RW_SAVE, set_gui_zoom_var,
+static QVarType set_gui_font_file(qe__unused__ EditState *s, VarDef *vp,
+                                  void *ptr, const char *str, qe__unused__ int num)
+{
+    char **file = ptr;
+    char *copy;
+
+    if (!str)
+        return VAR_INVALID;
+    if (strequal(*file ? *file : "", str))
+        return VAR_STRING;
+    copy = qe_strdup(str);
+    if (!copy)
+        return VAR_INVALID;
+    qe_free(file);
+    *file = copy;
+    /* The embed bridge owns these strings, not VarDef.value.ptr. */
+    vp->modified = 1;
+    gui_font_revision++;
+    return VAR_STRING;
+}
+
+static VarDef gui_vars[] = {
+    G_VAR_F("gui-font-size", gui_font_size, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
             "Base GUI font size (8-36); setting it also resets the current size." )
-    G_VAR_F("gui-font-zoom-step", gui_zoom_step, VAR_NUMBER, VAR_RW_SAVE, set_gui_zoom_var,
+    G_VAR_F("gui-font-zoom-step", gui_zoom_step, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
             "GUI font pixels per zoom step (1-28)." )
     G_VAR("gui-current-font-size", gui_current_font_size, VAR_NUMBER, VAR_RO,
           "Current GUI font size, before display DPI scaling." )
+    G_VAR_F("gui-font-file", gui_font_file, VAR_STRING, VAR_RW_SAVE, set_gui_font_file,
+            "Regular GUI font file; empty selects a font automatically." )
+    G_VAR_F("gui-italic-font-file", gui_italic_font_file, VAR_STRING, VAR_RW_SAVE, set_gui_font_file,
+            "Italic GUI font file; empty uses regular text or auto-discovery." )
+    G_VAR_F("gui-icon-font-file", gui_icon_font_file, VAR_STRING, VAR_RW_SAVE, set_gui_font_file,
+            "GUI icon fallback font file; empty uses the environment or auto-discovery." )
+    G_VAR_F("gui-cursor-trail", gui_cursor_trail_ms, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
+            "GUI cursor trail duration in milliseconds (0-1000); zero disables it." )
+    G_VAR_F("gui-cursor-trail-threshold", gui_cursor_trail_threshold, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
+            "Minimum cursor jump in cell widths or heights to draw a trail (1-32)." )
 };
 
 static void do_gui_zoom(qe__unused__ EditState *s, int steps)
@@ -79,14 +148,14 @@ static const CmdDef gui_zoom_commands[] = {
 };
 
 /* Register before init.scm so configuration can set variables and bind keys. */
-static int qe_embed_register_zoom(QEmacsState *qs)
+static int qe_embed_register_settings(QEmacsState *qs)
 {
-    qe_register_variables(qs, gui_zoom_vars, countof(gui_zoom_vars));
+    qe_register_variables(qs, gui_vars, countof(gui_vars));
     qe_register_commands(qs, NULL, gui_zoom_commands, countof(gui_zoom_commands));
     return 0;
 }
 
-qe_module_init(qe_embed_register_zoom);
+qe_module_init(qe_embed_register_settings);
 
 static int embed_dpy_probe(void)
 {
@@ -388,6 +457,9 @@ QEmacsState *qe_embed_start(int argc, char **argv, const QEEmbedDisplayCallbacks
 void qe_embed_stop(QEmacsState *qs)
 {
     qe_embed_shutdown_state(qs);
+    qe_free(&gui_font_file);
+    qe_free(&gui_italic_font_file);
+    qe_free(&gui_icon_font_file);
 }
 
 int qe_embed_poll(QEmacsState *qs, int max_delay_ms)

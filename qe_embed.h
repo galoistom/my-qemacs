@@ -131,6 +131,16 @@ void qe_embed_invalidate_fonts(QEmacsState *qs);
 /* Logical size before DPI scaling; zero zoom steps restores the base size. */
 int qe_embed_font_size(void);
 void qe_embed_zoom_font(int steps);
+enum {
+    QE_EMBED_FONT_FACE_REGULAR,
+    QE_EMBED_FONT_FACE_ITALIC,
+    QE_EMBED_FONT_FACE_ICONS,
+};
+/* Borrowed path, invalidated by a setting change or shutdown; NULL for auto. */
+const char *qe_embed_font_file(int face);
+unsigned int qe_embed_font_revision(void);
+int qe_embed_cursor_trail_ms(void);
+int qe_embed_cursor_trail_threshold(void);
 void qe_embed_send_char(QEmacsState *qs, uint32_t codepoint, int mods);
 void qe_embed_send_special_key(QEmacsState *qs, QEEmbedSpecialKey key, int mods);
 void qe_embed_send_mouse(QEmacsState *qs, int ev_kind, int x, int y, int button, int mods);

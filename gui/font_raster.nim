@@ -79,6 +79,16 @@ proc openFace(font: RasterFont, path: string, pixelSize: cint): FtFace =
     discard ftDoneFace(result)
     return nil
 
+proc isScalableFontFile*(path: string): bool =
+  var font: RasterFont
+  if ftInit(addr font.lib) != 0:
+    return false
+  let face = font.openFace(path, 15)
+  if face != nil:
+    discard ftDoneFace(face)
+  discard ftDone(font.lib)
+  return face != nil
+
 proc openRasterFont*(font: var RasterFont, path, regular, icons: string, pixelSize: cint): bool =
   if ftInit(addr font.lib) != 0:
     return false
@@ -99,9 +109,6 @@ proc openRasterFont*(font: var RasterFont, path, regular, icons: string, pixelSi
   if font.cellWidth <= 0:
     font.cellWidth = cfloat(pixelSize) * 0.5f
   return true
-
-proc hasIcons*(font: RasterFont): bool =
-  font.icons != nil
 
 proc releaseAtlas(font: var RasterFont) =
   if font.pages.len > 0:
