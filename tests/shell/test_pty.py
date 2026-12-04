@@ -15,6 +15,30 @@ def mx(session, command):
     session.write(command + "\r")
 
 
+def test_without_term():
+    for term in (None, ""):
+        with TemporaryDirectory(prefix="qe-shell-no-term-") as home:
+            session = QeSession(home, args=("-nw", "-q"), term=term)
+            try:
+                check(session.expect("*scratch*"), "editor did not start without TERM")
+                mx(session, "shell")
+                check(session.expect("*shell*"), "shell did not open without TERM")
+                session.write("printf 'child-term=%s\\n' \"$TERM\"\r")
+                check(session.expect("child-term=xterm-256color"), "shell child TERM missing")
+                session.write("exit\r")
+                check(session.expect_absent("*shell*"), "shell did not close")
+
+                mx(session, "compile")
+                check(session.expect("Compile command:"), "compile prompt missing")
+                session.write("printf 'compile-term=%s\\n' \"$TERM\"\r")
+                check(session.expect("Compilation finished"), "compile did not finish without TERM")
+                check(session.expect("compile-term=xterm-256color"), "compile child TERM missing")
+                check(session.quit() == 0, "editor did not quit cleanly")
+            finally:
+                session.close()
+    print("PASS shell and compile with TERM unset or empty")
+
+
 def main():
     with TemporaryDirectory(prefix="qe-shell-") as home:
         previous = "previous.txt"
@@ -47,6 +71,7 @@ def main():
         finally:
             session.close()
     print("PASS shell exit closes its buffer and retains compilation output")
+    test_without_term()
 
 
 if __name__ == "__main__":

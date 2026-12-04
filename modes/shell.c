@@ -245,6 +245,7 @@ static void qe_closefrom(int fd) {
 #define QE_TERM_XSIZE  80
 #define QE_TERM_YSIZE  25
 #define QE_TERM_YSIZE_INFINITE  10000
+#define QE_CHILD_TERM           "xterm-256color"
 
 static int run_process(ShellState *s,
                        const char *cmd, int *fd_ptr, int *pid_ptr,
@@ -344,7 +345,7 @@ static int run_process(ShellState *s,
 
         setenv("LINES", lines_string, 1);
         setenv("COLUMNS", columns_string, 1);
-        setenv("TERM", "xterm-256color", 1);
+        setenv("TERM", QE_CHILD_TERM, 1);
         setenv("TERM_PROGRAM", "qemacs", 1);
         setenv("TERM_PROGRAM_VERSION", str_version, 1);
         vp = getenv("QELEVEL");
@@ -391,7 +392,7 @@ static void qe_trace_term(ShellState *s, const char *msg) {
 
 static void qe_term_init(ShellState *s)
 {
-    char *term;
+    const char *term;
 
     s->state = QE_TERM_STATE_NORM;
     /* Should compute def_color from shell default style at display
@@ -404,6 +405,9 @@ static void qe_term_init(ShellState *s)
     s->lastc = ' ';
 
     term = getenv("TERM");
+    /* A desktop launch may not inherit TERM. Use the child's profile. */
+    if (!term || !*term)
+        term = QE_CHILD_TERM;
     /* vt100 terminfo definitions */
     s->kbs = "\010";
     s->ka1 = "\033Oq";

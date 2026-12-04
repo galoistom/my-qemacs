@@ -324,17 +324,18 @@ class Screen:
 # --------------------------------------------------------------- session ---
 
 class QeSession:
-    def __init__(self, home, args=(), cwd=None):
+    def __init__(self, home, args=(), cwd=None, *, term="xterm"):
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ,
                     struct.pack("HHHH", ROWS, COLS, 0, 0))
         env = {
             "HOME": home,
-            "TERM": "xterm",
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         }
+        if term is not None:
+            env["TERM"] = term
         self.errpath = os.path.join(home, "qe-stderr.log")
         self.errfile = open(self.errpath, "w+b")
         self.proc = subprocess.Popen([QE] + list(args),
