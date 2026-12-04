@@ -30,6 +30,8 @@ INIT = '''
 (qe-bind "f8" "gui-zoom-in")
 (qe-bind "f9" "gui-zoom-out")
 (qe-bind "f10" "gui-zoom-reset")
+(qe-bind "M-[" "gui-zoom-out")
+(qe-bind "M-]" "gui-zoom-in")
 '''
 
 
@@ -83,6 +85,16 @@ def main():
             reset = zoom_key(window, "F10", reduced)
             assert abs(reset - base) <= 3, (base, reduced, reset)
 
+            xdotool("keydown", "Alt_L")
+            try:
+                time.sleep(0.05)
+                bracket_reduced = zoom_key(window, "bracketleft", reset)
+                assert bracket_reduced < reset, (reset, bracket_reduced)
+                bracket_restored = zoom_key(window, "bracketright", bracket_reduced)
+                assert abs(bracket_restored - base) <= 3, (base, bracket_restored)
+            finally:
+                xdotool("keyup", "Alt_L")
+
             xdotool("mousemove", "--window", window, "50", "150")
             for _ in range(3):
                 xdotool("keydown", "Control_L")
@@ -96,7 +108,7 @@ def main():
                     break
             else:
                 raise AssertionError("Ctrl-wheel did not enlarge the text")
-    print("PASS init.scm font size, zoom step, custom keys, reset and Ctrl-wheel")
+    print("PASS init.scm font size, zoom step, custom keys, swapped Meta brackets, reset and Ctrl-wheel")
 
 
 if __name__ == "__main__":

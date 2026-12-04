@@ -118,10 +118,18 @@ Zoom is configurable in `~/.qe/init.scm` when s7 is enabled:
 (qe-bind "f10" "gui-zoom-reset")
 ```
 
-The commands are also available via `M-x`. The global defaults are `M-[`,
-`M-]`, and `C-0` (the macOS reset shortcut dispatches `C-0`). Mode-specific
-bindings take precedence (for example, C mode uses `M-[` / `M-]` for
-conditional navigation). Use the optional mode argument to `qe-bind` to
+The commands are also available via `M-x`. The global defaults are `M-[`
+for zoom in, `M-]` for zoom out, and `C-0` to reset (the macOS reset shortcut
+also dispatches `C-0`). To swap the bracket shortcuts in `init.scm`:
+
+```scheme
+(when (qe-get-var "gui-font-size")
+  (qe-bind "M-[" "gui-zoom-out")
+  (qe-bind "M-]" "gui-zoom-in"))
+```
+
+Mode-specific bindings take precedence (for example, C mode uses `M-[` /
+`M-]` for conditional navigation). Use the optional mode argument to `qe-bind` to
 change a mode-local binding, or `qe-unbind` to remove an old global shortcut.
 Full-screen shell programs may capture keyboard shortcuts; Ctrl-wheel still
 zooms. `gui-current-font-size` is read-only and excludes DPI scaling.
