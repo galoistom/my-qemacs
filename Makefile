@@ -153,6 +153,8 @@ qe:		force;	$(MAKE) TARGET=qe
 xqe:		force;	$(MAKE) TARGET=xqe TARGET_OBJ=qe TARGET_X11=1
 tqe:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1
 tqe1:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1 tqe1$(EXE)
+libqe:		force;	$(MAKE) TARGET=libqe TARGET_OBJ=qe TARGET_EMBED=1
+qegui:		force;	$(MAKE) TARGET=qegui TARGET_OBJ=qe TARGET_EMBED=1
 asan qe_asan:	force;	$(MAKE) TARGET=qe ASAN=1
 msan qe_msan:	force;	$(MAKE) TARGET=qe MSAN=1
 ubsan qe_ubsan:	force;	$(MAKE) TARGET=qe UBSAN=1
@@ -324,6 +326,10 @@ ifdef TARGET_X11
 endif
 endif	# TARGET_TINY
 
+ifdef TARGET_EMBED
+  OBJS+= qe_embed.o
+endif
+
 SRCS:= $(OBJS:.o=.c)
 
 DEPENDS:= qe.h config.h config.mak charset.h color.h cutils.h display.h \
@@ -336,6 +342,54 @@ OBJS_DIR:= $(DEPTH)/.objs/$(TARGET_OS)-$(TARGET_ARCH)-$(CC)/$(TARGET_OBJ)$(DEBUG
 CFLAGS+= -I$(OBJS_DIR)
 OBJS:= $(addprefix $(OBJS_DIR)/, $(OBJS))
 OBJS+= $(OBJS_DIR)/$(TARGET)_modules.o
+
+ifdef TARGET_EMBED
+
+EMBED_OBJS:= $(patsubst $(OBJS_DIR)/qe.o,$(OBJS_DIR)/qe_embed_main.o,$(OBJS))
+RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null || echo -I/opt/homebrew/include)
+RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null || echo -L/opt/homebrew/lib -lraylib)
+NIM ?= nim
+NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim gui/renderer.nim
+ifeq (,$(DEBUG_SUFFIX))
+  NIM_FLAGS := -d:release --mm:arc
+else
+  NIM_FLAGS := --mm:arc --debugger:native
+endif
+
+ifeq (libqe,$(TARGET))
+all: $(TARGETLIBS) libqe.a
+else
+all: $(TARGETLIBS) $(TARGET)$(EXE)
+endif
+
+$(OBJS_DIR)/qe_embed_main.o: qe.c $(DEPENDS) Makefile
+	$(echo) CC $(ECHO_CFLAGS) -DQE_EMBEDDED -c $<
+	$(cmd)  mkdir -p $(dir $@)
+	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) -DQE_EMBEDDED -o $@ -c $<
+
+$(OBJS_DIR)/qe_embed.o: qe_embed.c qe_embed.h $(DEPENDS) Makefile
+	$(echo) CC $(ECHO_CFLAGS) -c $<
+	$(cmd)  mkdir -p $(dir $@)
+	$(cmd)  $(CC) $(DEFINES) $(CFLAGS) -o $@ -c $<
+
+$(OBJS_DIR)/libqe.a: $(EMBED_OBJS)
+	$(echo) AR $@
+	$(cmd)  rm -f $@
+	$(cmd)  $(AR) rcs $@ $^
+
+libqe.a: $(OBJS_DIR)/libqe.a
+	@rm -f $@
+	cp $< $@
+
+qegui$(EXE): $(OBJS_DIR)/libqe.a $(DEP_LIBS) $(NIM_SRCS) Makefile
+	$(echo) NIM $@
+	$(cmd)  $(NIM) c $(NIM_FLAGS) \
+		--nimcache:$(OBJS_DIR)/nimcache \
+		--passC:"-I$(DEPTH) $(RAYLIB_CFLAGS)" \
+		--passL:"$(OBJS_DIR)/libqe.a $(DEP_LIBS) $(LDFLAGS) $(LIBS) $(RAYLIB_LIBS)" \
+		-o:$@ gui/qemacs_gui.nim
+
+else
 
 all: $(TARGETLIBS) $(TARGET)$(DEBUG_SUFFIX)$(EXE) $(TARGETS)
 
@@ -380,6 +434,8 @@ ifdef CONFIG_FFMPEG
 ffplay$(EXE): qe$(EXE) Makefile
 	ln -sf $< $@
 endif
+
+endif # TARGET_EMBED
 
 $(OBJS_DIR)/$(TARGET)_modules.o: $(OBJS_DIR)/$(TARGET)_modules.c Makefile
 	$(echo) CC $(ECHO_CFLAGS) -c $<

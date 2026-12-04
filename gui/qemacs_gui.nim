@@ -1,0 +1,70 @@
+import std/os
+import raylib_ffi, qe_ffi, renderer, keymap
+
+proc main() =
+  setTraceLogLevel(LOG_WARNING)
+  setConfigFlags(FLAG_WINDOW_RESIZABLE or FLAG_WINDOW_HIGHDPI or FLAG_VSYNC_HINT)
+  initWindow(1280, 800, "QEmacs (Raylib + Nim)")
+  if not isWindowReady():
+    stderr.writeLine("qegui: failed to initialize Raylib GUI window")
+    quit(1)
+  setExitKey(KEY_NULL)
+  setTargetFPS(60)
+
+  var cbs = gRenderer.makeCallbacks()
+
+  let argc = paramCount() + 1
+  var args = newSeq[string](argc)
+  args[0] = getAppFilename()
+  for i in 1 .. paramCount():
+    args[i] = paramStr(i)
+
+  var cArgs = allocCStringArray(args)
+  let qs = qe_embed_start(cint(argc), cArgs, addr cbs)
+  deallocCStringArray(cArgs)
+
+  if qs == nil:
+    closeWindow()
+    quit(1)
+
+  # Ensure initial frame drawn during qe_embed_start is flushed & presented
+  gRenderer.presentFrame()
+
+  var prevFocused = isWindowFocused()
+  var closePrompted = false
+  while qe_embed_should_exit(qs) == 0:
+    if windowShouldClose():
+      if not closePrompted:
+        closePrompted = true
+        qe_embed_send_special_key(qs, QE_EMBED_KEY_QUIT, 0)
+        qe_embed_send_special_key(qs, QE_EMBED_KEY_EXIT, 0)
+        if qe_embed_should_exit(qs) != 0:
+          break
+    else:
+      closePrompted = false
+
+    if isWindowResized():
+      let rw = getRenderWidth()
+      let rh = getRenderHeight()
+      let dpi = getWindowScaleDPI()
+      gRenderer.dpiScale = if dpi.x >= 1.0f: dpi.x else: 1.0f
+      gRenderer.recreateRenderTexture(rw, rh)
+      qe_embed_resize(qs, rw, rh)
+
+    let focused = isWindowFocused()
+    if focused != prevFocused:
+      prevFocused = focused
+      gRenderer.lastInputTime = getTime()
+      gRenderer.needsRedraw = true
+
+    discard processInputs(qs, gRenderer)
+
+    # Poll QEmacs timers, bottom halves, and PTY/process I/O (M-x shell, etc.)
+    discard qe_embed_poll(qs, 0)
+
+    gRenderer.presentFrame()
+
+  qe_embed_stop(qs)
+  closeWindow()
+
+main()

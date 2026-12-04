@@ -265,15 +265,17 @@ static inline int url_check_timers(URLState *up, int max_delay)
 
 #define MAX_DELAY 500  /* milliseconds */
 
-/* block until one event */
-static void url_block(URLState *up)
+/* block until one event or up to max_delay milliseconds */
+static void url_block_timeout(URLState *up, int max_delay)
 {
     IOHandler *uh;
     int ret, i, delay;
     fd_set rfds, wfds;
     struct timeval tv;
 
-    delay = url_check_timers(up, MAX_DELAY);
+    delay = url_check_timers(up, max_delay);
+    if (delay < 0)
+        delay = 0;
 #if 0
     {
         static int count;
@@ -339,17 +341,30 @@ static void url_block(URLState *up)
 #endif
 }
 
+int url_poll(URLState *up, int max_delay_ms)
+{
+    if (!up || up->exit_request)
+        return 1;
+    url_block_timeout(up, max_delay_ms);
+    if (up->tail_cb) {
+        // call one shot tail function
+        void (*cb)(void *opaque) = up->tail_cb;
+        up->tail_cb = NULL;
+        (*cb)(up->tail_opaque);
+        url_call_bottom_halves(up);
+    }
+    return up->exit_request;
+}
+
+int url_exit_requested(URLState *up)
+{
+    return up ? up->exit_request : 1;
+}
+
 int url_main_loop(URLState *up)
 {
     while (!up->exit_request) {
-        url_block(up);
-        if (*up->tail_cb) {
-            // call one shot tail function
-            void (*cb)(void *opaque) = up->tail_cb;
-            up->tail_cb = NULL;
-            (*cb)(up->tail_opaque);
-            url_call_bottom_halves(up);
-        }
+        url_poll(up, MAX_DELAY);
     }
     up->exit_request = 0;
     return 0;
