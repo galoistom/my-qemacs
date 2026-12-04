@@ -80,8 +80,10 @@ configuration, `make help` shows the current settings and build targets.
   On Linux it uses `fc-match` (Fontconfig), when available, to find Cascadia
   Mono or another monospace font. A `CascadiaMono.ttf` in the working
   directory overrides system discovery; place `CascadiaMonoItalic.ttf`
-  alongside it for italic text. Without a loadable font, `qegui` falls
-  back to the built-in Raylib font.
+  alongside it for italic text. On Linux, missing Chinese glyphs are looked
+  up in an installed CJK font selected by Fontconfig (for example, Sarasa
+  Mono SC or Noto Sans CJK SC). Without a loadable primary font, `qegui`
+  falls back to the built-in Raylib font.
 
   For Powerline and other terminal icons, `qegui` also looks for Symbols Nerd
   Font Mono, Cascadia Mono NF, or Hack Nerd Font Mono. Set
@@ -94,7 +96,9 @@ configuration, `make help` shows the current settings and build targets.
   transparency, and fits the image to the pane (up to 4×). This is a file
   viewer, not inline images or animation playback. On an X11 desktop, run
   `python3 tests/gui/test_images.py` to smoke-test PNG and JPEG rendering
-  (requires Pillow, ImageMagick and xdotool).
+  (requires Pillow, ImageMagick and xdotool). Use
+  `python3 tests/gui/test_cjk_cursor.py` (requires s7 and an installed
+  Chinese font) to check fallback and text inside a solid white cursor.
 
 `qegui` does not flash the window on a bell. Use `M-[` to enlarge text,
 `M-]` to shrink it, or hold `Ctrl` while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command

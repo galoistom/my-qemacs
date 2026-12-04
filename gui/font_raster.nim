@@ -38,6 +38,7 @@ proc ftSetCharSize(face: FtFace, w, h: clong, xdpi, ydpi: cuint): cint {.importc
 proc ftGlyphIndex(face: FtFace, cp: culong): cuint {.importc: "FT_Get_Char_Index", ft.}
 proc ftLoadGlyph(face: FtFace, idx: cuint, flags: cint): cint {.importc: "FT_Load_Glyph", ft.}
 proc ftRenderGlyph(glyph: ptr FtGlyphSlot, mode: cint): cint {.importc: "FT_Render_Glyph", ft.}
+proc qe_wcwidth(cp: cuint): cint {.importc, header: "wcwidth.h".}
 
 const
   AtlasSize = 512.cint
@@ -59,17 +60,21 @@ type
     rect: RlRectangle
     left, top: cint
 
+  FontFaceSpec* = object
+    path*: string
+    index*: clong
+
   RasterFont* = object
     lib: FtLibrary
-    primary, icons: FtFace
+    primary, cjk, icons: FtFace
     glyphs: Table[uint32, Glyph]
     pages: seq[RlTexture2D]
     atlasX, atlasY, rowH: cint
     cellWidth: cfloat
     ascent*, descent*: cint
 
-proc openFace(font: RasterFont, path: string, pixelSize: cint): FtFace =
-  if path.len == 0 or ftNewFace(font.lib, path.cstring, 0, addr result) != 0:
+proc openFace(font: RasterFont, path: string, pixelSize: cint, index = 0.clong): FtFace =
+  if path.len == 0 or ftNewFace(font.lib, path.cstring, index, addr result) != 0:
     return nil
   # Preserve the former stb_truetype sizing: pixelSize is the approximate
   # ascender–descender span, not the em size.
@@ -89,7 +94,8 @@ proc isScalableFontFile*(path: string): bool =
   discard ftDone(font.lib)
   return face != nil
 
-proc openRasterFont*(font: var RasterFont, path, regular, icons: string, pixelSize: cint): bool =
+proc openRasterFont*(font: var RasterFont, path, regular, icons: string,
+                     cjk: FontFaceSpec, pixelSize: cint): bool =
   if ftInit(addr font.lib) != 0:
     return false
   font.primary = font.openFace(path, pixelSize)
@@ -100,6 +106,7 @@ proc openRasterFont*(font: var RasterFont, path, regular, icons: string, pixelSi
     font.lib = nil
     return false
   font.icons = font.openFace(icons, pixelSize)
+  font.cjk = font.openFace(cjk.path, pixelSize, cjk.index)
   let metrics = font.primary.size.metrics
   let pad = cint(round(float32(pixelSize) * 0.10f))
   font.ascent = max(1.cint, cint(metrics.ascender div 64) + pad)
@@ -125,6 +132,8 @@ proc closeRasterFont*(font: var RasterFont) =
   if font.lib != nil:
     if font.icons != nil:
       discard ftDoneFace(font.icons)
+    if font.cjk != nil:
+      discard ftDoneFace(font.cjk)
     discard ftDoneFace(font.primary)
     discard ftDone(font.lib)
   reset(font)
@@ -142,6 +151,10 @@ proc lookup(font: RasterFont, cp: uint32): Glyph =
     result.index = ftGlyphIndex(font.primary, culong(cp))
     if result.index != 0:
       result.face = font.primary
+  if result.face == nil and font.cjk != nil:
+    result.index = ftGlyphIndex(font.cjk, culong(cp))
+    if result.index != 0:
+      result.face = font.cjk
   if result.face == nil and font.icons != nil:
     result.index = ftGlyphIndex(font.icons, culong(cp))
     if result.index != 0:
@@ -156,6 +169,9 @@ proc lookup(font: RasterFont, cp: uint32): Glyph =
   result.icon = cp.isPrivate
   if result.icon:
     result.advance = font.cellWidth
+  elif result.face == font.cjk and qe_wcwidth(cuint(cp)) == 2:
+    # Keep fullwidth fallback glyphs on the primary font's terminal grid.
+    result.advance = 2.0f * font.cellWidth
 
 proc glyphFor(font: var RasterFont, cp: uint32): var Glyph =
   if not font.glyphs.hasKey(cp):
@@ -226,12 +242,13 @@ proc drawGlyph*(font: var RasterFont, cp: uint32, x, baseline: cfloat, color: Rl
     return
   var dst = RlRectangle(x: x + cfloat(glyph.left), y: baseline - cfloat(glyph.top),
                         width: glyph.rect.width, height: glyph.rect.height)
-  if glyph.icon:
+  if glyph.icon or (glyph.face == font.cjk and glyph.advance > 0):
+    let width = if glyph.icon: font.cellWidth else: glyph.advance
     let lineH = cfloat(font.ascent + font.descent)
-    let scale = min(1.0f, min(font.cellWidth / dst.width, lineH / dst.height))
+    let scale = min(1.0f, min(width / dst.width, lineH / dst.height))
     dst.width *= scale
     dst.height *= scale
-    dst.x = x + (font.cellWidth - dst.width) * 0.5f
+    dst.x = x + (width - dst.width) * 0.5f
     dst.y = clamp(baseline - cfloat(glyph.top) * scale,
                   baseline - cfloat(font.ascent), baseline + cfloat(font.descent) - dst.height)
   drawTexturePro(glyph.texture, glyph.rect, dst, RlVector2(), 0.0f, color)

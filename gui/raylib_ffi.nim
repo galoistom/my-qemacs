@@ -30,6 +30,9 @@ type
     texture*: RlTexture2D
     depth*: RlTexture2D
 
+  RlShader* {.importc: "Shader", rlImport, bycopy.} = object
+    id*: cuint
+
   RlImage* {.importc: "Image", rlImport, bycopy.} = object
     data*: pointer
     width*: cint
@@ -201,3 +204,20 @@ proc rlScissor*(x, y, width, height: cint) {.importc: "rlScissor", rlglImport.}
 proc rlDrawRenderBatchActive*() {.importc: "rlDrawRenderBatchActive", rlglImport.}
 proc rlDisableColorBlend*() {.importc: "rlDisableColorBlend", rlglImport.}
 proc rlEnableColorBlend*() {.importc: "rlEnableColorBlend", rlglImport.}
+proc rlGetShaderIdDefault*(): cuint {.importc: "rlGetShaderIdDefault", rlglImport.}
+proc loadShaderFromMemory*(vertex, fragment: cstring): RlShader {.importc: "LoadShaderFromMemory", rlImport.}
+proc unloadShader*(shader: RlShader) {.importc: "UnloadShader", rlImport.}
+proc beginShaderMode*(shader: RlShader) {.importc: "BeginShaderMode", rlImport.}
+proc endShaderMode*() {.importc: "EndShaderMode", rlImport.}
+proc rlSetBlendMode*(mode: cint) {.importc: "rlSetBlendMode", rlglImport.}
+proc rlSetBlendFactorsSeparate*(srcRgb, dstRgb, srcAlpha, dstAlpha, eqRgb, eqAlpha: cint)
+  {.importc: "rlSetBlendFactorsSeparate", rlglImport.}
+
+var
+  RL_BLEND_ALPHA* {.importc, rlglImport.}: cint
+  RL_BLEND_CUSTOM_SEPARATE* {.importc, rlglImport.}: cint
+  RL_ZERO* {.importc, rlglImport.}: cint
+  RL_ONE* {.importc, rlglImport.}: cint
+  RL_SRC_ALPHA* {.importc, rlglImport.}: cint
+  RL_ONE_MINUS_SRC_ALPHA* {.importc, rlglImport.}: cint
+  RL_FUNC_ADD* {.importc, rlglImport.}: cint

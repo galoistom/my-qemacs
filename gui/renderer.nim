@@ -5,6 +5,17 @@ import raylib_ffi, qe_ffi, font_raster, cursor_trail
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
+  EditorClear = RlColor(r: DraculaBg.r, g: DraculaBg.g, b: DraculaBg.b, a: 0)
+  CursorFragmentShader = """#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main() {
+    float ink = texture(texture0, fragTexCoord).a;
+    finalColor = vec4(mix(vec3(1.0), vec3(0.10), ink), fragColor.a);
+}
+"""
 
 type
   FontSlot* = object
@@ -17,6 +28,8 @@ type
     rt*: RlRenderTexture2D
     rtValid*: bool
     inTextureMode*: bool
+    writingInk: bool
+    cursorShader: RlShader
     needsRedraw*: bool
 
     renderW*, renderH*: cint
@@ -38,6 +51,7 @@ type
     fontPathRegular*: string
     fontPathItalic*: string
     fontPathIcons*: string
+    cjkFont: FontFaceSpec
     warnIconWithoutPrimary: bool
     clipboardBuf*: string
 
@@ -73,6 +87,17 @@ when defined(linux):
     except OSError:
       discard  # fontconfig is optional; the built-in font still works
 
+  proc matchCjkFont(): FontFaceSpec =
+    try:
+      # Collections store several regional faces in the same file.
+      let match = execProcess("fc-match", args = ["-f", "%{file}\n%{index}\n",
+        "Sarasa Mono SC,Noto Sans Mono CJK SC,Noto Sans CJK SC,sans-serif:" &
+        "lang=zh-cn:charset=4e2d 6587:scalable=true"], options = {poUsePath}).splitLines()
+      if match.len >= 2 and fileExists(match[0]):
+        result = FontFaceSpec(path: match[0], index: clong(parseInt(match[1])))
+    except OSError, ValueError:
+      discard
+
 proc usableFont(path, setting: string): string =
   if path.len > 0:
     let expanded = expandTilde(path)
@@ -86,6 +111,8 @@ proc configuredFont(face: cint, setting: string): string =
     result = usableFont($path, setting)
 
 proc findEditorFonts*(r: var GuiRenderer) =
+  when defined(linux):
+    r.cjkFont = matchCjkFont()
   r.fontPathRegular = configuredFont(QE_EMBED_FONT_FACE_REGULAR, "gui-font-file")
   r.fontPathItalic = configuredFont(QE_EMBED_FONT_FACE_ITALIC, "gui-italic-font-file")
   let customRegular = r.fontPathRegular.len > 0
@@ -166,18 +193,31 @@ proc applyScissorInTexture(r: var GuiRenderer) =
   else:
     rlDisableScissorTest()
 
-proc ensureTextureMode*(r: var GuiRenderer) =
+proc setInkBlend(writingInk: bool) =
+  # RGB remains normally composited. Alpha in the editor FBO instead tracks
+  # text coverage, so the cursor can recolor glyphs without guessing the theme.
+  rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA,
+    (if writingInk: RL_ONE else: RL_ZERO),
+    (if writingInk: RL_ONE_MINUS_SRC_ALPHA else: RL_ZERO), RL_FUNC_ADD, RL_FUNC_ADD)
+  rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE)
+
+proc ensureTextureMode*(r: var GuiRenderer, writingInk = false) =
   if not r.rtValid:
     return
   if not r.inTextureMode:
     beginTextureMode(r.rt)
     r.inTextureMode = true
     r.applyScissorInTexture()
+    setInkBlend(writingInk)
+  elif writingInk != r.writingInk:
+    setInkBlend(writingInk)
+  r.writingInk = writingInk
 
 proc endTextureModeIfActive*(r: var GuiRenderer) =
   if r.inTextureMode:
     rlDrawRenderBatchActive()
     rlDisableScissorTest()
+    rlSetBlendMode(RL_BLEND_ALPHA)
     endTextureMode()
     r.inTextureMode = false
 
@@ -201,7 +241,7 @@ proc recreateRenderTexture*(r: var GuiRenderer, w, h: cint) =
     r.clipH = h
     r.clipActive = false
     beginTextureMode(r.rt)
-    clearBackground(DraculaBg)
+    clearBackground(EditorClear)
     endTextureMode()
     r.needsRedraw = true
 
@@ -240,6 +280,10 @@ proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let rw = getRenderWidth()
   let rh = getRenderHeight()
   r[].recreateRenderTexture(rw, rh)
+  if r.rtValid:
+    let shader = loadShaderFromMemory(nil, CursorFragmentShader)
+    if shader.id != rlGetShaderIdDefault():
+      r.cursorShader = shader
   outW[] = rw
   outH[] = rh
   r.lastInputTime = getTime()
@@ -252,6 +296,9 @@ proc cbClose(userData: pointer) {.cdecl.} =
     if texture.id != 0:
       unloadTexture(texture)
   r.pictures.clear()
+  if r.cursorShader.id != 0:
+    unloadShader(r.cursorShader)
+    r.cursorShader = RlShader()
   if r.rtValid:
     unloadRenderTexture(r.rt)
     r.rtValid = false
@@ -268,7 +315,7 @@ proc cbInvalidate(userData: pointer) {.cdecl.} =
   r[].ensureTextureMode()
   rlDrawRenderBatchActive()
   rlDisableScissorTest()
-  clearBackground(DraculaBg)
+  clearBackground(EditorClear)
   r[].applyScissorInTexture()
   r.needsRedraw = true
 
@@ -310,7 +357,8 @@ proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr
 
   let slot = cast[ptr FontSlot](alloc0(sizeof(FontSlot)))
   slot.pixelSize = pxSize
-  slot.isFallback = not slot.raster.openRasterFont(fontPath, r.fontPathRegular, r.fontPathIcons, pxSize)
+  slot.isFallback = not slot.raster.openRasterFont(fontPath, r.fontPathRegular,
+                                                   r.fontPathIcons, r.cjkFont, pxSize)
   if slot.isFallback:
     if r.warnIconWithoutPrimary:
       stderr.writeLine("qegui: cannot use the configured icon font with the built-in bitmap font")
@@ -365,7 +413,7 @@ proc cbDrawText(userData: pointer, fontHandle: pointer,
   if slot == nil or len <= 0 or codepoints == nil:
     return
 
-  r[].ensureTextureMode()
+  r[].ensureTextureMode(writingInk = true)
   let col = argbToRlColor(argb)
   let cps = cast[ptr UncheckedArray[uint32]](codepoints)
   var pen = cfloat(x)
@@ -510,6 +558,20 @@ proc drawTrail(r: GuiRenderer, tail: TrailSample, scale: float32, cx, cy, cw, ch
   drawTriangle(tip, a, b, RlColor(r: 255, g: 255, b: 255, a: uint8(round(145.0f * tail.opacity))))
   endScissorMode()
 
+proc drawCursorFill(r: GuiRenderer, x, y, w, h: cint, opacity: uint8) =
+  let tint = RlColor(r: 255, g: 255, b: 255, a: opacity)
+  if opacity < 255 or not r.rtValid or r.cursorShader.id == 0:
+    # An intermediate blend between light original ink and dark recolored
+    # ink can erase contrast; leave the original ink under translucent fills.
+    drawRectangle(x, y, w, h, tint)
+    return
+  let src = RlRectangle(x: cfloat(r.cursorX), y: cfloat(r.renderH - r.cursorY - r.cursorH),
+                        width: cfloat(r.cursorW), height: -cfloat(r.cursorH))
+  let dst = RlRectangle(x: cfloat(x), y: cfloat(y), width: cfloat(w), height: cfloat(h))
+  beginShaderMode(r.cursorShader)
+  drawTexturePro(r.rt.texture, src, dst, RlVector2(), 0.0f, tint)
+  endShaderMode()
+
 proc presentFrame*(r: var GuiRenderer) =
   r.endTextureModeIfActive()
   let sw = getScreenWidth()
@@ -558,8 +620,9 @@ proc presentFrame*(r: var GuiRenderer) =
       if blinkOn or tail.opacity > 0.0f:
         let opacity = uint8(qe_embed_cursor_opacity())
         if opacity > 0:
-          drawRectangle(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: opacity))
-        drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 255))
+          r.drawCursorFill(cx, cy, cw, ch, opacity)
+        if opacity < 255:
+          drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 255))
     else:
       drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 155))
 
