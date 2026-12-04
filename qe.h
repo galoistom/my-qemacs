@@ -111,6 +111,8 @@ typedef struct URLTimer URLTimer;
 
 URLState *url_init(void);
 int url_main_loop(URLState *up);
+int url_poll(URLState *up, int max_delay_ms);
+int url_exit_requested(URLState *up);
 void url_exit(URLState *up);
 int url_set_read_handler(URLState *up, int fd, void (*cb)(void *opaque), void *opaque);
 int url_set_write_handler(URLState *up, int fd, void (*cb)(void *opaque), void *opaque);
@@ -1821,6 +1823,8 @@ void do_describe_key_briefly(EditState *s, const char *keystr, int argval);
 EditBuffer *new_help_buffer(EditState *s);
 void do_help_for_help(EditState *s);
 void qe_event_init(QEmacsState *qs);
+QEmacsState *qe_embed_init_state(int argc, char **argv, QEDisplay *dpy);
+void qe_embed_shutdown_state(QEmacsState *qs);
 void window_get_min_size(EditState *s, int *w_ptr, int *h_ptr);
 int window_resize(EditState *s, int target_w, int target_h);
 void wheel_scroll_up_down(EditState *s, int dir);

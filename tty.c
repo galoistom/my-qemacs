@@ -162,6 +162,9 @@ typedef struct TTYState {
     int interm;
     int utf8_index;
     unsigned char buf[8];
+    /* input bytes read while waiting for a terminal response */
+    u8 pending_buf[1024];
+    int pending_len, pending_pos;
     const char *term_name;
     const char *term_program;
     enum TermCode term_code;
@@ -197,6 +200,7 @@ static void tty_term_suspend(int sig);
 static void tty_term_resume(int sig);
 static void tty_term_exit(void);
 static void tty_read_handler(void *opaque);
+static void tty_process_pending(void *opaque);
 
 static void tty_term_set_raw(QEditScreen *s) {
     TTYState *ts;
@@ -739,9 +743,12 @@ static void tty_dpy_cursor_at(QEditScreen *s, int x1, int y1,
 
 static int tty_dpy_is_user_input_pending(QEditScreen *s)
 {
+    TTYState *ts = s->priv_data;
     fd_set rfds;
     struct timeval tv;
 
+    if (ts->pending_pos < ts->pending_len)
+        return 1;
     tv.tv_sec = 0;
     tv.tv_usec = 0;
     FD_ZERO(&rfds);
@@ -750,6 +757,48 @@ static int tty_dpy_is_user_input_pending(QEditScreen *s)
         return 1;
     else
         return 0;
+}
+
+/* Append a byte to the input sequence buffer used for error messages. */
+static void tty_input_buf_putc(QEmacsState *qs, int ch)
+{
+    if (qs->input_len >= qs->input_size) {
+        qs->input_size += qs->input_size / 2 + 64;
+        if (qs->input_buf == qs->input_buf_def) {
+            qs->input_buf = qe_malloc_bytes(qs->input_size);
+            memcpy(qs->input_buf, qs->input_buf_def, qs->input_len);
+        } else {
+            qe_realloc_bytes(&qs->input_buf, qs->input_size);
+        }
+    }
+    qs->input_buf[qs->input_len++] = ch;
+}
+
+/* Put bytes back into the input stream after a synchronous clipboard read. */
+static void tty_stash_input(QEditScreen *s, const u8 *buf, int len)
+{
+    TTYState *ts = s->priv_data;
+    int i;
+
+    if (ts->pending_pos > 0) {
+        memmove(ts->pending_buf, ts->pending_buf + ts->pending_pos,
+                ts->pending_len - ts->pending_pos);
+        ts->pending_len -= ts->pending_pos;
+        ts->pending_pos = 0;
+    }
+    for (i = 0; i < len && ts->pending_len < (int)sizeof(ts->pending_buf); i++)
+        ts->pending_buf[ts->pending_len++] = buf[i];
+    if (ts->pending_len > 0)
+        url_add_timer(s->qs->up, 0, s, tty_process_pending);
+}
+
+static void tty_process_pending(void *opaque)
+{
+    QEditScreen *s = opaque;
+    TTYState *ts = s->priv_data;
+
+    while (ts->pending_pos < ts->pending_len)
+        tty_read_handler(s);
 }
 
 static int tty_get_clipboard(QEditScreen *s, int ch)
@@ -762,7 +811,8 @@ static int tty_get_clipboard(QEditScreen *s, int ch)
 
     // OSC 52;Ps;string ST  report clipboard contents
     const char *p1 = cs8(qs->input_buf) + 2;
-    const char *p4 = cs8(qs->input_buf) + qs->input_len - 1 - (ch != 7);
+    const char *p4 = cs8(qs->input_buf) + qs->input_len
+                   - (ch == 7 || ch == 0x9C ? 1 : 2);
     const char *p2 = strchr(p1, ';');
     const char *p3 = NULL;
     if (p2 == NULL)
@@ -801,7 +851,8 @@ static int tty_request_clipboard(QEditScreen *s)
         qe_trace_bytes(s->qs, "tty-request-clipboard", -1, EB_TRACE_COMMAND);
         TTY_FPUTS("\033]52;;?\007", s->STDOUT);
         fflush(s->STDOUT);
-        // FIXME: should read tty response with a 100ms timeout
+        // The response is handled asynchronously, or synchronously by
+        // tty_read_clipboard_response() when yanking.
         return 1;
     }
 #ifdef CONFIG_DARWIN
@@ -845,6 +896,81 @@ static int tty_request_clipboard(QEditScreen *s)
         return 1;
     }
 #endif
+    return -1;
+}
+
+static int tty_read_clipboard_response(QEditScreen *s, int timeout_ms)
+{
+    QEmacsState *qs = s->qs;
+    TTYState *ts = s->priv_data;
+    static const char prefix[] = "\033]52;";
+    int prefix_len = sizeof(prefix) - 1;
+    int64_t idle_deadline, hard_deadline;
+    u8 buf[256];
+    int i, n;
+
+    if (tty_request_clipboard(s) <= 0)
+        return -1;
+
+    qs->input_len = 0;
+    idle_deadline = get_clock_ms() + timeout_ms;
+    hard_deadline = get_clock_ms() + 1000;
+    for (;;) {
+        fd_set rfds;
+        struct timeval tv;
+        int64_t wake = idle_deadline < hard_deadline ? idle_deadline : hard_deadline;
+        int remaining = wake - get_clock_ms();
+
+        if (remaining <= 0)
+            break;
+        FD_ZERO(&rfds);
+        FD_SET(fileno(s->STDIN), &rfds);
+        tv.tv_sec = remaining / 1000;
+        tv.tv_usec = (remaining % 1000) * 1000;
+        if (select(fileno(s->STDIN) + 1, &rfds, NULL, NULL, &tv) <= 0)
+            break;
+        n = read(fileno(s->STDIN), buf, sizeof(buf));
+        if (n <= 0)
+            break;
+        idle_deadline = get_clock_ms() + timeout_ms;
+        for (i = 0; i < n; i++) {
+            int ch = buf[i];
+
+            tty_input_buf_putc(qs, ch);
+            if (qs->input_len <= prefix_len) {
+                /* Not a clipboard response: put the bytes back into the
+                 * normal input stream. */
+                if (ch != (u8)prefix[qs->input_len - 1]) {
+                    tty_stash_input(s, qs->input_buf, qs->input_len);
+                    qs->input_len = 0;
+                    if (i + 1 < n)
+                        tty_stash_input(s, buf + i + 1, n - i - 1);
+                    return -1;
+                }
+                continue;
+            }
+            if (ch == 7 || ch == 0x9C
+            ||  (ch == '\\' && qs->input_len >= 2
+                 && qs->input_buf[qs->input_len - 2] == 27)) {
+                tty_get_clipboard(s, ch);
+                qs->input_len = 0;
+                if (i + 1 < n)
+                    tty_stash_input(s, buf + i + 1, n - i - 1);
+                return 0;
+            }
+        }
+    }
+    /* Timeout or malformed response.  If a valid response prefix was
+     * already read, leave the parser in OSC state so the normal input
+     * handler can finish the response when the remaining bytes arrive. */
+    if (qs->input_len > prefix_len) {
+        ts->input_state = IS_OSC;
+        ts->has_meta = 0;
+        ts->last_ch = ts->this_ch = qs->input_buf[qs->input_len - 1];
+    } else if (qs->input_len > 0) {
+        tty_stash_input(s, qs->input_buf, qs->input_len);
+        qs->input_len = 0;
+    }
     return -1;
 }
 
@@ -900,6 +1026,28 @@ static int tty_set_clipboard(QEditScreen *s)
     return 0;
 }
 
+/* Called after a kill/copy command: publish the yank buffer to the
+ * system clipboard immediately instead of waiting for a focus change. */
+static void tty_dpy_selection_activate(QEditScreen *s)
+{
+    if (tty_clipboard > 0)
+        tty_set_clipboard(s);
+}
+
+/* Called before a yank command: retrieve the current system clipboard
+ * contents into a new yank buffer. */
+static void tty_dpy_selection_request(QEditScreen *s)
+{
+    if (tty_clipboard == 1) {
+        /* OSC 52 is asynchronous, but yank needs the fresh contents now:
+         * wait briefly for the terminal response. */
+        tty_read_clipboard_response(s, 50);
+    } else
+    if (tty_clipboard == 2) {
+        tty_request_clipboard(s);
+    }
+}
+
 static int const csi_lookup[] = {
     KEY_UNKNOWN,  /* 0 */
     KEY_HOME,     /* 1 */
@@ -948,36 +1096,34 @@ static void tty_read_handler(void *opaque)
     int ch, len, n1, n2, pending, shift;
     ssize_t n;
 
-    n = read(fileno(s->STDIN), buf, 1);
-    if (n != 1) {
-        /* EOF means the input is gone (closed terminal, pipe, or /dev/null).
-           select() keeps reporting EOF as readable, so returning here would
-           make the event loop spin at 100% CPU forever: request an exit
-           instead.  In raw mode a real terminal sends C-d as a byte, so
-           n == 0 only happens when the input really is closed. */
-        if (n == 0)
-            url_exit(qs->up);
-        return;
+    if (ts->pending_pos < ts->pending_len) {
+        ch = ts->pending_buf[ts->pending_pos++];
+        buf[0] = ch;
+        if (ts->pending_pos >= ts->pending_len)
+            ts->pending_pos = ts->pending_len = 0;
+    } else {
+        n = read(fileno(s->STDIN), buf, 1);
+        if (n != 1) {
+            /* EOF means the input is gone (closed terminal, pipe, or /dev/null).
+               select() keeps reporting EOF as readable, so returning here would
+               make the event loop spin at 100% CPU forever: request an exit
+               instead.  In raw mode a real terminal sends C-d as a byte, so
+               n == 0 only happens when the input really is closed. */
+            if (n == 0)
+                url_exit(qs->up);
+            return;
+        }
+        ch = buf[0];
     }
 
     if (qs->trace_buffer)
         qe_trace_bytes(qs, buf, 1, EB_TRACE_TTY);
 
     shift = 0;
-    ch = buf[0];
     ts->last_ch = ts->this_ch;
     ts->this_ch = ch;
     /* keep TTY bytes for error messages */
-    if (qs->input_len >= qs->input_size) {
-        qs->input_size += qs->input_size / 2 + 64;
-        if (qs->input_buf == qs->input_buf_def) {
-            qs->input_buf = qe_malloc_bytes(qs->input_size);
-            memcpy(qs->input_buf, qs->input_buf_def, qs->input_len);
-        } else {
-            qe_realloc_bytes(&qs->input_buf, qs->input_size);
-        }
-    }
-    qs->input_buf[qs->input_len++] = ch;
+    tty_input_buf_putc(qs, ch);
 
     switch (ts->input_state) {
     case IS_NORM:
@@ -1230,10 +1376,8 @@ static void tty_read_handler(void *opaque)
             ts->input_state = IS_NORM;
             ts->has_meta = 0;
             qe_trace_bytes(qs, "tty-focus-out", -1, EB_TRACE_COMMAND);
-            if (tty_clipboard > 0) {
-                /* push last kill to clipboard if new */
-                tty_set_clipboard(s);
-            }
+            /* The clipboard is kept in sync by tty_dpy_selection_activate()
+             * when a kill/copy command is executed. */
             break;
         default:
             /* n2 contains the shift status + 1:
@@ -2236,8 +2380,8 @@ static QEDisplay tty_dpy = {
     tty_dpy_text_metrics,
     tty_dpy_draw_text,
     tty_dpy_set_clip,
-    NULL, /* dpy_selection_activate */
-    NULL, /* dpy_selection_request */
+    tty_dpy_selection_activate,
+    tty_dpy_selection_request,
     tty_dpy_invalidate,
     tty_dpy_cursor_at,
     tty_dpy_bmp_alloc,

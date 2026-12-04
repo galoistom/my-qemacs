@@ -3589,8 +3589,13 @@ static void do_shell_yank(EditState *e)
          */
         int offset;
         QEmacsState *qs = e->qs;
-        EditBuffer *b = qs->yank_buffers[qs->yank_current];
+        EditBuffer *b;
 
+        /* Make sure the system clipboard contents are available in the
+         * kill ring before inserting them at the shell prompt. */
+        selection_request(qs->screen);
+
+        b = qs->yank_buffers[qs->yank_current];
         e->b->mark = e->offset;
 
         if (b) {

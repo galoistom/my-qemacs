@@ -13596,18 +13596,8 @@ static int qe_init(QEmacsState *qs, int argc, char **argv)
     return 0;
 }
 
-#ifdef CONFIG_WIN32
-int main1(int argc, char **argv)
-#else
-int main(int argc, char **argv)
-#endif
+static void qe_shutdown(QEmacsState *qs)
 {
-    QEmacsState *qs = &qe_state;
-    int status = qe_init(qs, argc, argv);
-
-    if (!status)
-        status = url_main_loop(qs->up);
-
 #ifdef CONFIG_ALL_KMAPS
     /* unmap/free input methods file */
     qe_unload_input_methods(qs);
@@ -13698,5 +13688,39 @@ int main(int argc, char **argv)
         qe_free_history_list(qs);
     }
 #endif
+}
+
+QEmacsState *qe_embed_init_state(int argc, char **argv, QEDisplay *dpy)
+{
+    QEmacsState *qs = &qe_state;
+
+    if (dpy)
+        qe_register_display(qs, dpy);
+    if (qe_init(qs, argc, argv) != 0)
+        return NULL;
+    return qs;
+}
+
+void qe_embed_shutdown_state(QEmacsState *qs)
+{
+    if (qs)
+        qe_shutdown(qs);
+}
+
+#ifndef QE_EMBEDDED
+#ifdef CONFIG_WIN32
+int main1(int argc, char **argv)
+#else
+int main(int argc, char **argv)
+#endif
+{
+    QEmacsState *qs = &qe_state;
+    int status = qe_init(qs, argc, argv);
+
+    if (!status)
+        status = url_main_loop(qs->up);
+
+    qe_shutdown(qs);
     return status;
 }
+#endif /* QE_EMBEDDED */
