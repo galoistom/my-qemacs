@@ -44,7 +44,6 @@ type
     cursorX*, cursorY*, cursorW*, cursorH*: cint
     cursorVisible*: bool
     trail: CursorTrail
-    cursorClip: CursorRect
     lastInputTime*: float64
     pictures: Table[pointer, RlTexture2D]
 
@@ -458,10 +457,8 @@ proc cbCursorAt(userData: pointer, x, y, w, h: cint) {.cdecl.} =
   if cw <= 0:
     cw = max(2.cint, cint(round(9.0f * r.dpiScale)))
   let ch = max(1.cint, h)
-  r.cursorClip = if r.clipActive: (r.clipX, r.clipY, r.clipW, r.clipH)
-                 else: (0.cint, 0.cint, r.renderW, r.renderH)
-  r.trail.track((cx, y, cw, ch), r.cursorClip, getTime(),
-                qe_embed_cursor_trail_ms(), qe_embed_cursor_trail_threshold())
+  r.trail.track((cx, y, cw, ch), qe_embed_cursor_trail_ms(),
+                qe_embed_cursor_trail_threshold())
   r.cursorX = cx
   r.cursorY = y
   r.cursorW = cw
@@ -538,25 +535,29 @@ proc makeCallbacks*(r: var GuiRenderer): QEEmbedDisplayCallbacks =
     on_release_picture: cbReleasePicture,
   )
 
-proc drawTrail(r: GuiRenderer, tail: TrailSample, scale: float32, cx, cy, cw, ch: cint) =
-  let tip = RlVector2(x: tail.x / scale, y: tail.y / scale)
-  let head = RlVector2(x: float32(cx) + float32(cw) * 0.5f,
-                       y: float32(cy) + float32(ch) * 0.5f)
-  let dx = head.x - tip.x
-  let dy = head.y - tip.y
-  let length = sqrt(dx * dx + dy * dy)
-  if length < 1.0f:
-    return
-  let width = float32(min(cw, ch)) * 0.53f / length
-  let a = RlVector2(x: head.x - dy * width, y: head.y + dx * width)
-  let b = RlVector2(x: head.x + dy * width, y: head.y - dx * width)
-  let (x, y, w, h) = r.cursorClip
-  if w <= 0 or h <= 0:
-    return
-  beginScissorMode(cint(round(float32(x) / scale)), cint(round(float32(y) / scale)),
-                  cint(round(float32(w) / scale)), cint(round(float32(h) / scale)))
-  drawTriangle(tip, a, b, RlColor(r: 255, g: 255, b: 255, a: uint8(round(145.0f * tail.opacity))))
-  endScissorMode()
+proc cross2d(a, b, c: RlVector2): float32 {.inline.} =
+  (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+
+proc drawFilledTri(v1, v2, v3: RlVector2, col: RlColor) {.inline.} =
+  # Raylib's DrawTriangle requires counter-clockwise winding in screen coordinates (cross2d < 0).
+  if cross2d(v1, v2, v3) > 0.0f:
+    drawTriangle(v1, v3, v2, col)
+  else:
+    drawTriangle(v1, v2, v3, col)
+
+proc drawTrail(r: GuiRenderer, q: TrailQuad, scale: float32, alpha: uint8) =
+  var p: array[4, RlVector2]
+  for i in 0 .. 3:
+    p[i] = RlVector2(x: q[i].x / scale, y: q[i].y / scale)
+  let col = RlColor(r: 255, g: 255, b: 255, a: alpha)
+  let s0 = cross2d(p[0], p[1], p[2])
+  let s2 = cross2d(p[2], p[3], p[0])
+  if (s0 >= 0.0f and s2 >= 0.0f) or (s0 <= 0.0f and s2 <= 0.0f):
+    drawFilledTri(p[0], p[1], p[2], col)
+    drawFilledTri(p[0], p[2], p[3], col)
+  else:
+    drawFilledTri(p[1], p[2], p[3], col)
+    drawFilledTri(p[1], p[3], p[0], col)
 
 proc drawCursorFill(r: GuiRenderer, x, y, w, h: cint, opacity: uint8) =
   let tint = RlColor(r: 255, g: 255, b: 255, a: opacity)
@@ -609,16 +610,18 @@ proc presentFrame*(r: var GuiRenderer) =
     let ch = max(2.cint, cint(round(cfloat(r.cursorH) / scale)))
 
     let focused = isWindowFocused()
-    if not focused or qe_embed_cursor_trail_ms() == 0:
-      r.trail.cancel()
-    let tail = r.trail.sample(now)
+    let trailMs = qe_embed_cursor_trail_ms()
+    if not focused or trailMs <= 0:
+      r.trail.snap()
+    let trailActive = focused and r.trail.advance(now, trailMs)
     let idle = now - r.lastInputTime
     let blinkOn = (idle < 0.6) or (int((idle - 0.6) * 2.0) mod 2 == 0)
     if focused:
-      if tail.opacity > 0.0f:
-        r.drawTrail(tail, scale, cx, cy, cw, ch)
-      if blinkOn or tail.opacity > 0.0f:
-        let opacity = uint8(qe_embed_cursor_opacity())
+      let opacity = uint8(qe_embed_cursor_opacity())
+      if trailActive:
+        let trailAlpha = if opacity > 0: max(180'u8, opacity) else: 200'u8
+        r.drawTrail(r.trail.quad(), scale, trailAlpha)
+      if blinkOn or trailActive:
         if opacity > 0:
           r.drawCursorFill(cx, cy, cw, ch, opacity)
         if opacity < 255:

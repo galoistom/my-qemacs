@@ -132,8 +132,8 @@ Set font files and the optional white cursor trail in the same `init.scm`:
 (qe-set-var "gui-font-file" "~/.local/share/fonts/CascadiaMono.ttf")
 (qe-set-var "gui-italic-font-file" "~/.local/share/fonts/CascadiaMonoItalic.ttf")
 (qe-set-var "gui-icon-font-file" "~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf")
-(qe-set-var "gui-cursor-trail" 1200)       ; duration in ms (0–2000); 0 disables it
-(qe-set-var "gui-cursor-trail-threshold" 2) ; minimum jump in cells
+(qe-set-var "gui-cursor-trail" 280)        ; decay duration in ms (0–2000); 0 disables it
+(qe-set-var "gui-cursor-trail-threshold" 1) ; minimum jump in cells (0–32)
 (qe-set-var "gui-cursor-opacity" 255)      ; 255 = solid, 0 = outline only
 ```
 
@@ -142,8 +142,9 @@ back to automatic selection; when a regular font is explicitly selected and
 no italic face is specified, the regular face is used for italic text too.
 `gui-icon-font-file` takes priority over `QEGUI_ICON_FONT`. Face changes are
 applied without a restart when set in the running editor. The example init
-opts into the Kitty-inspired trail; without a setting it is off. The white
-caret always appears at the real insertion point; only the tail animates.
+opts into the global Kitty-style 4-corner cursor trail across panes and the
+minibuffer; without a setting it is off. The caret always snaps to the real
+insertion point while the thick 4-corner trail catches up exponentially.
 `M-x eval-buffer` evaluates `.scm` buffers with s7. Use `M-x s7-eval-region`
 to re-evaluate just the lines that changed instead of re-running the whole init.
 

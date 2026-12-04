@@ -1,52 +1,139 @@
 ## Cursor motion stays in the presentation layer: the real caret always
-## snaps to the new cell. Only the fading tail interpolates between frames.
+## snaps to the new cell. A global 4-corner exponential-decay quad trails
+## behind it across panes and the minibuffer (Kitty-style).
+
+import std/math
 
 type
   CursorRect* = tuple[x, y, w, h: cint]
-  TrailSample* = tuple[x, y, opacity: float32]
+  TrailQuad* = array[4, tuple[x, y: float32]]
   CursorTrail* = object
-    target, clip: CursorRect
-    haveTarget, active: bool
-    fromX, fromY: float32
-    started, duration: float64
+    target*: CursorRect
+    haveTarget*, active*: bool
+    cornerX*, cornerY*: array[4, float32]
+    lastTime: float64
+    haveTime: bool
+
+const
+  CornerDirX = [-1.0f, 1.0f, 1.0f, -1.0f]
+  CornerDirY = [-1.0f, -1.0f, 1.0f, 1.0f]
+  DecayFastRatio = 0.22f
+  ConvergeEpsilon = 0.5f
+  MaxStepDt = 0.05
+  Ln1024 = 6.9314718f  # 10 * ln(2), matching exp2(-10 * dt / decay)
+
+proc targetCorner(r: CursorRect, i: int): tuple[x, y: float32] {.inline.} =
+  case i
+  of 0: (float32(r.x), float32(r.y))
+  of 1: (float32(r.x + r.w), float32(r.y))
+  of 2: (float32(r.x + r.w), float32(r.y + r.h))
+  else: (float32(r.x), float32(r.y + r.h))
+
+proc snapCorners(trail: var CursorTrail) =
+  for i in 0 .. 3:
+    let (cx, cy) = targetCorner(trail.target, i)
+    trail.cornerX[i] = cx
+    trail.cornerY[i] = cy
+  trail.active = false
 
 proc cancel*(trail: var CursorTrail) =
   trail.haveTarget = false
   trail.active = false
+  trail.haveTime = false
 
-proc sample*(trail: CursorTrail, now: float64): TrailSample =
-  if not trail.active:
-    return
-  let age = now - trail.started
-  if age >= trail.duration:
-    return
-  let t = float32(max(0.0, age) / trail.duration)
-  let progress = t * t * (3.0f - 2.0f * t)
-  let cx = float32(trail.target.x) + float32(trail.target.w) * 0.5f
-  let cy = float32(trail.target.y) + float32(trail.target.h) * 0.5f
-  result = (trail.fromX + (cx - trail.fromX) * progress,
-            trail.fromY + (cy - trail.fromY) * progress,
-            1.0f - progress)
-
-proc track*(trail: var CursorTrail, target, clip: CursorRect, now: float64,
-            durationMs, threshold: cint) =
-  let previous = trail.target
-  if not trail.haveTarget or clip != trail.clip or durationMs <= 0:
+proc snap*(trail: var CursorTrail) =
+  if trail.haveTarget:
+    trail.snapCorners()
+  else:
     trail.active = false
-  elif target.x != previous.x or target.y != previous.y:
-    let dx = abs(target.x - previous.x)
-    let dy = abs(target.y - previous.y)
-    # A wide glyph followed by a narrow glyph is still only one step.
-    if dx >= max(1.cint, max(target.w, previous.w)) * threshold or
-        dy >= max(1.cint, max(target.h, previous.h)) * threshold:
-      let tail = trail.sample(now)
-      trail.fromX = if tail.opacity > 0.0f: tail.x else: float32(previous.x) + float32(previous.w) * 0.5f
-      trail.fromY = if tail.opacity > 0.0f: tail.y else: float32(previous.y) + float32(previous.h) * 0.5f
-      trail.started = now
-      trail.duration = float64(durationMs) / 1000.0
-      trail.active = true
-    else:
-      trail.active = false
+
+proc track*(trail: var CursorTrail, target: CursorRect, durationMs, threshold: cint) =
+  let previous = trail.target
+  if not trail.haveTarget or durationMs <= 0:
+    trail.target = target
+    trail.haveTarget = true
+    trail.snapCorners()
+    return
+
+  if target == previous:
+    return
+
+  let dx = abs(target.x - previous.x)
+  let dy = abs(target.y - previous.y)
+  # Use min cell size so stepping between ASCII and wide CJK glyphs still counts as 1 cell.
+  let cellW = max(1.cint, min(target.w, previous.w))
+  let cellH = max(1.cint, min(target.h, previous.h))
+  let cellsMoved = (dx + cellW div 2) div cellW + (dy + cellH div 2) div cellH
+
   trail.target = target
-  trail.clip = clip
-  trail.haveTarget = true
+  if threshold <= 0 or trail.active or cellsMoved >= threshold:
+    trail.active = true
+  else:
+    trail.snapCorners()
+
+proc advance*(trail: var CursorTrail, now: float64, durationMs: cint): bool =
+  var dt: float64
+  if not trail.haveTime:
+    trail.lastTime = now
+    trail.haveTime = true
+    dt = 1.0 / 60.0
+  else:
+    dt = clamp(now - trail.lastTime, 0.0, MaxStepDt)
+    trail.lastTime = now
+
+  if durationMs <= 0:
+    if trail.haveTarget:
+      trail.snapCorners()
+    return false
+
+  if not trail.active or not trail.haveTarget:
+    return false
+
+  if dt <= 0.0:
+    return true
+
+  let decaySlow = max(0.01f, float32(durationMs) / 1000.0f)
+  let decayFast = max(0.005f, decaySlow * DecayFastRatio)
+
+  var dx, dy, dot: array[4, float32]
+  var moving: array[4, bool]
+  var minDot = high(float32)
+  var maxDot = low(float32)
+
+  for i in 0 .. 3:
+    let (tx, ty) = targetCorner(trail.target, i)
+    dx[i] = tx - trail.cornerX[i]
+    dy[i] = ty - trail.cornerY[i]
+    let dist = sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+    if dist >= 1e-6f:
+      moving[i] = true
+      dot[i] = (dx[i] * CornerDirX[i] + dy[i] * CornerDirY[i]) / dist
+      if dot[i] < minDot: minDot = dot[i]
+      if dot[i] > maxDot: maxDot = dot[i]
+
+  var anyRemaining = false
+  let dotSpan = maxDot - minDot
+  for i in 0 .. 3:
+    let (tx, ty) = targetCorner(trail.target, i)
+    if moving[i]:
+      let decay =
+        if dotSpan < 1e-5f:
+          decaySlow
+        else:
+          decaySlow + (decayFast - decaySlow) * ((dot[i] - minDot) / dotSpan)
+      let step = 1.0f - exp(-Ln1024 * float32(dt) / decay)
+      trail.cornerX[i] += dx[i] * step
+      trail.cornerY[i] += dy[i] * step
+    if abs(tx - trail.cornerX[i]) > ConvergeEpsilon or
+        abs(ty - trail.cornerY[i]) > ConvergeEpsilon:
+      anyRemaining = true
+
+  if not anyRemaining:
+    trail.snapCorners()
+    return false
+
+  return true
+
+proc quad*(trail: CursorTrail): TrailQuad =
+  for i in 0 .. 3:
+    result[i] = (trail.cornerX[i], trail.cornerY[i])

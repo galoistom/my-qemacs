@@ -17,7 +17,7 @@ static int gui_current_font_size = GUI_FONT_DEFAULT;
 static char *gui_font_file, *gui_italic_font_file, *gui_icon_font_file;
 static unsigned int gui_font_revision;
 static int gui_cursor_trail_ms;
-static int gui_cursor_trail_threshold = 2;
+static int gui_cursor_trail_threshold = 1;
 static int gui_cursor_opacity = 255;
 
 unsigned int qe_embed_font_revision(void)
@@ -81,6 +81,7 @@ static QVarType set_gui_number(qe__unused__ EditState *s, VarDef *vp,
         lo = 0;
         hi = 2000;
     } else if (ptr == &gui_cursor_trail_threshold) {
+        lo = 0;
         hi = 32;
     } else if (ptr == &gui_cursor_opacity) {
         lo = 0;
@@ -140,9 +141,9 @@ static VarDef gui_vars[] = {
     G_VAR_F("gui-icon-font-file", gui_icon_font_file, VAR_STRING, VAR_RW_SAVE, set_gui_font_file,
             "GUI icon fallback font file; empty uses the environment or auto-discovery." )
     G_VAR_F("gui-cursor-trail", gui_cursor_trail_ms, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
-            "GUI cursor trail duration in milliseconds (0-2000); zero disables it." )
+            "GUI cursor trail decay duration in milliseconds (0-2000); zero disables it." )
     G_VAR_F("gui-cursor-trail-threshold", gui_cursor_trail_threshold, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
-            "Minimum cursor jump in cell widths or heights to draw a trail (1-32)." )
+            "Minimum cursor jump in cells to start a trail (0-32)." )
     G_VAR_F("gui-cursor-opacity", gui_cursor_opacity, VAR_NUMBER, VAR_RW_SAVE, set_gui_number,
             "Opacity of the focused GUI cursor fill (0-255)." )
 };
