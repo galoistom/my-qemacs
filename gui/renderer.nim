@@ -1,7 +1,7 @@
 import std/[os, math]
 when defined(linux):
   import std/[osproc, strutils]
-import raylib_ffi, qe_ffi
+import raylib_ffi, qe_ffi, font_raster
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
@@ -9,14 +9,10 @@ const
 
 type
   FontSlot* = object
-    rlFont*: RlFont
-    isFallback*: bool
-    ascent*: cint
-    descent*: cint
-    lineHeight*: cint
-    topPad*: cint
-    pixelSize*: cint
-    style*: cint
+    raster: RasterFont
+    rlFont: RlFont
+    isFallback: bool
+    ascent, descent, topPad, pixelSize: cint
 
   GuiRenderer* = object
     rt*: RlRenderTexture2D
@@ -39,8 +35,8 @@ type
 
     fontPathRegular*: string
     fontPathItalic*: string
-    codepoints*: seq[cint]
-    scratchCodepoints*: seq[cint]
+    fontPathIcons*: string
+    iconFontOverride, iconWarningShown: bool
     clipboardBuf*: string
 
 var gRenderer*: GuiRenderer
@@ -55,37 +51,6 @@ proc argbToRlColor*(argb: uint32): RlColor {.inline.} =
     b: uint8(argb and 0xFF'u32),
     a: 255'u8
   )
-
-const ExtraCodepoints = [
-  # Curated punctuation, arrows, math, and replacement glyph present in Cascadia Mono
-  0x00B7'i32, 0x00D7'i32, 0x00F7'i32,                         # middle dot, times, div
-  0x2013'i32, 0x2014'i32, 0x2018'i32, 0x2019'i32,             # en/em dash, single quotes
-  0x201C'i32, 0x201D'i32, 0x2022'i32, 0x2026'i32,             # double quotes, bullet, ellipsis
-  0x2190'i32, 0x2191'i32, 0x2192'i32, 0x2193'i32,             # arrows
-  0x2260'i32, 0x2264'i32, 0x2265'i32,                         # !=, <=, >=
-  0x2500'i32, 0x2502'i32, 0x250C'i32, 0x2510'i32,             # box drawing
-  0x2514'i32, 0x2518'i32, 0x251C'i32, 0x2524'i32,
-  0x252C'i32, 0x2534'i32, 0x253C'i32,
-  0xFFFD'i32
-]
-
-proc buildCodepointList(): seq[cint] =
-  result = @[]
-  for cp in 0x0020'i32 .. 0x007E'i32: result.add(cp.cint) # Basic ASCII
-  for cp in 0x00A1'i32 .. 0x00FF'i32:
-    if cp != 0x00AD'i32: result.add(cp.cint)                # Latin-1 printable
-  for cp in ExtraCodepoints:
-    result.add(cp.cint)
-
-proc isSupportedCodepoint(cp: uint32): bool {.inline.} =
-  if cp >= 0x0020'u32 and cp <= 0x007E'u32:
-    return true
-  if cp >= 0x00A1'u32 and cp <= 0x00FF'u32 and cp != 0x00AD'u32:
-    return true
-  for e in ExtraCodepoints:
-    if cp == uint32(e):
-      return true
-  return false
 
 proc firstExistingFont(paths: openArray[string]): string =
   for path in paths:
@@ -134,6 +99,31 @@ proc findEditorFonts*(r: var GuiRenderer) =
 
   if r.fontPathItalic.len == 0:
     r.fontPathItalic = r.fontPathRegular
+
+  r.fontPathIcons = getEnv("QEGUI_ICON_FONT")
+  r.iconFontOverride = r.fontPathIcons.len > 0
+  if not r.iconFontOverride:
+    const iconNames = ["SymbolsNerdFontMono-Regular.ttf", "CascadiaMonoNF.ttf",
+                      "HackNerdFontMono-Regular.ttf"]
+    r.fontPathIcons = firstExistingFont(iconNames)
+    when defined(macosx):
+      for dir in [getHomeDir() / "Library/Fonts", "/Library/Fonts"]:
+        for name in iconNames:
+          if r.fontPathIcons.len == 0 and fileExists(dir / name):
+            r.fontPathIcons = dir / name
+    elif defined(linux):
+      # Fontconfig returns a fallback even when a family is absent. Check
+      # the returned family before treating the face as an icon font.
+      for family in ["Symbols Nerd Font Mono", "Cascadia Mono NF", "Hack Nerd Font Mono"]:
+        if r.fontPathIcons.len > 0:
+          break
+        try:
+          let match = execProcess("fc-match", args = ["-f", "%{family}\n%{file}\n", family],
+                                  options = {poUsePath}).splitLines()
+          if match.len >= 2 and family in match[0].split(',') and fileExists(match[1]):
+            r.fontPathIcons = match[1]
+        except OSError:
+          break
 
 proc applyScissorInTexture(r: var GuiRenderer) =
   if not r.inTextureMode:
@@ -190,20 +180,6 @@ proc recreateRenderTexture*(r: var GuiRenderer, w, h: cint) =
     endTextureMode()
     r.needsRedraw = true
 
-proc prepareCodepoints(r: var GuiRenderer, src: ptr uint32, count: cint): cint =
-  if count <= 0 or src == nil:
-    return 0
-  if r.scratchCodepoints.len < int(count):
-    r.scratchCodepoints.setLen(int(count))
-  let arr = cast[ptr UncheckedArray[uint32]](src)
-  for i in 0 ..< int(count):
-    let cp = arr[i]
-    if isSupportedCodepoint(cp):
-      r.scratchCodepoints[i] = cint(cp)
-    else:
-      r.scratchCodepoints[i] = cint('?')
-  result = count
-
 proc updateFontScale*(r: var GuiRenderer): bool =
   r.dpiScale = max(1.0f, getWindowScaleDPI().x)
   let scale = float32(r.fontSize) / 12.0f * r.dpiScale
@@ -223,7 +199,6 @@ proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
   r.fontSize = DefaultFontSize
   discard r[].updateFontScale()
-  r.codepoints = buildCodepointList()
   r[].findEditorFonts()
 
   let rw = getRenderWidth()
@@ -275,17 +250,12 @@ proc cbFillRect(userData: pointer, x, y, w, h: cint, argb: uint32) {.cdecl.} =
   drawRectangle(x, y, w, h, argbToRlColor(argb))
   r.needsRedraw = true
 
-proc glyphAdvance(font: RlFont, cp: cint): cfloat =
-  let advance = getGlyphInfo(font, cp).advanceX
-  if advance != 0:
-    return cfloat(advance)
-  return getGlyphAtlasRec(font, cp).width
-
-proc textWidth(r: GuiRenderer, slot: ptr FontSlot, n: cint): cint =
-  var width = 0.0f
-  for i in 0 ..< int(n):
-    width += glyphAdvance(slot.rlFont, r.scratchCodepoints[i])
-  return cint(round(width * cfloat(slot.pixelSize) / cfloat(slot.rlFont.baseSize)))
+proc glyphAdvance(slot: var FontSlot, cp: uint32): cfloat =
+  if not slot.isFallback:
+    return slot.raster.advance(cp)
+  let advance = getGlyphInfo(slot.rlFont, cint(cp)).advanceX
+  let w = if advance != 0: cfloat(advance) else: getGlyphAtlasRec(slot.rlFont, cint(cp)).width
+  return w * cfloat(slot.pixelSize) / cfloat(slot.rlFont.baseSize)
 
 proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr cint): pointer {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
@@ -298,56 +268,40 @@ proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr
   let useItalic = (style and QE_EMBED_FONT_ITALIC) != 0
   let fontPath = if useItalic: r.fontPathItalic else: r.fontPathRegular
 
-  let defaultFont = getFontDefault()
-  var rlFont: RlFont
-  for path in [fontPath, r.fontPathRegular]:
-    if path.len == 0:
-      continue
-    rlFont = loadFontEx(path.cstring, pxSize, addr r.codepoints[0], cint(r.codepoints.len))
-    if isFontValid(rlFont) and rlFont.texture.id != 0 and rlFont.texture.id != defaultFont.texture.id:
-      break
-    if path == r.fontPathRegular:
-      break
-  let isFallback = not isFontValid(rlFont) or rlFont.texture.id == 0 or
-                   rlFont.texture.id == defaultFont.texture.id
-  if isFallback:
-    rlFont = defaultFont
-  if not isFontValid(rlFont) or rlFont.baseSize <= 0 or rlFont.texture.id == 0:
-    return nil
-  setTextureFilter(rlFont.texture, TEXTURE_FILTER_POINT)
-
-  # Add slight vertical breathing room (1.20x) centered around the glyph box
-  let lineH = max(pxSize, cint(round(float32(pxSize) * 1.20f)))
-  let topPad = (lineH - pxSize) div 2
-  let ascent = cint(round(float32(pxSize) * 0.80f)) + topPad
-  let descent = max(1.cint, lineH - ascent)
-
   let slot = cast[ptr FontSlot](alloc0(sizeof(FontSlot)))
-  slot.rlFont = rlFont
-  slot.isFallback = isFallback
-  slot.ascent = ascent
-  slot.descent = descent
-  slot.lineHeight = lineH
-  slot.topPad = topPad
   slot.pixelSize = pxSize
-  slot.style = style
+  slot.isFallback = not slot.raster.openRasterFont(fontPath, r.fontPathRegular, r.fontPathIcons, pxSize)
+  if r.iconFontOverride and not r.iconWarningShown and not slot.raster.hasIcons():
+    let reason = if slot.isFallback: "no usable primary font" else: "cannot load font"
+    stderr.writeLine("qegui: QEGUI_ICON_FONT (" & r.fontPathIcons & "): " & reason)
+    r.iconWarningShown = true
+  if slot.isFallback:
+    slot.rlFont = getFontDefault()
+    if not isFontValid(slot.rlFont) or slot.rlFont.baseSize <= 0:
+      dealloc(slot)
+      return nil
+    let lineH = cint(round(float32(pxSize) * 1.20f))
+    slot.topPad = (lineH - pxSize) div 2
+    slot.ascent = cint(round(float32(pxSize) * 0.80f)) + slot.topPad
+    slot.descent = max(1.cint, lineH - slot.ascent)
+  else:
+    slot.ascent = slot.raster.ascent
+    slot.descent = slot.raster.descent
 
-  outAscent[] = ascent
-  outDescent[] = descent
+  outAscent[] = slot.ascent
+  outDescent[] = slot.descent
   return slot
 
 proc cbCloseFont(userData: pointer, fontHandle: pointer) {.cdecl.} =
   if fontHandle != nil:
     let slot = cast[ptr FontSlot](fontHandle)
-    if not slot.isFallback and isFontValid(slot.rlFont):
-      unloadFont(slot.rlFont)
+    slot.raster.closeRasterFont()
     dealloc(slot)
 
 proc cbTextMetrics(userData: pointer, fontHandle: pointer,
                    style, ascent, descent: cint,
                    codepoints: ptr uint32, len: cint,
                    outAscent, outDescent, outWidth: ptr cint) {.cdecl.} =
-  let r = cast[ptr GuiRenderer](userData)
   let slot = cast[ptr FontSlot](fontHandle)
   if slot == nil or len <= 0 or codepoints == nil:
     outAscent[] = ascent
@@ -357,8 +311,11 @@ proc cbTextMetrics(userData: pointer, fontHandle: pointer,
 
   outAscent[] = slot.ascent
   outDescent[] = slot.descent
-  let n = r[].prepareCodepoints(codepoints, len)
-  outWidth[] = r[].textWidth(slot, n)
+  let cps = cast[ptr UncheckedArray[uint32]](codepoints)
+  var width = 0.0f
+  for i in 0 ..< int(len):
+    width += slot[].glyphAdvance(cps[i])
+  outWidth[] = cint(round(width))
 
 proc cbDrawText(userData: pointer, fontHandle: pointer,
                 style, ascent, descent: cint,
@@ -370,20 +327,24 @@ proc cbDrawText(userData: pointer, fontHandle: pointer,
     return
 
   r[].ensureTextureMode()
-  let n = r[].prepareCodepoints(codepoints, len)
   let col = argbToRlColor(argb)
-  let topY = yBaseline - slot.ascent + slot.topPad
-  let fSize = cfloat(slot.pixelSize)
-
-  drawTextCodepoints(slot.rlFont, addr r.scratchCodepoints[0], n,
-                     RlVector2(x: cfloat(x), y: cfloat(topY)),
-                     fSize, 0.0f, col)
+  let cps = cast[ptr UncheckedArray[uint32]](codepoints)
+  var pen = cfloat(x)
+  for i in 0 ..< int(len):
+    let cp = cps[i]
+    if slot.isFallback:
+      drawTextCodepoint(slot.rlFont, cint(cp),
+                        RlVector2(x: pen, y: cfloat(yBaseline - slot.ascent + slot.topPad)),
+                        cfloat(slot.pixelSize), col)
+    else:
+      slot.raster.drawGlyph(cp, pen, cfloat(yBaseline), col)
+    pen += slot[].glyphAdvance(cp)
 
   # Draw bold synthesis if needed? CascadiaMono bold isn't separate; keep crisp or underline/box:
   let decoMask = QE_EMBED_FONT_UNDERLINE or QE_EMBED_FONT_OVERLINE or
                  QE_EMBED_FONT_LINE_THROUGH or QE_EMBED_FONT_BOX
   if (style and decoMask) != 0:
-    let w = r[].textWidth(slot, n)
+    let w = cint(round(pen - cfloat(x)))
     let thickness = max(1.cint, cint(round(r.dpiScale)))
     let y0 = yBaseline - slot.ascent
     let y1 = yBaseline + slot.descent

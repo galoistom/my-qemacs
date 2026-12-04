@@ -159,17 +159,18 @@ proc unloadRenderTexture*(target: RlRenderTexture2D) {.importc: "UnloadRenderTex
 proc isRenderTextureValid*(target: RlRenderTexture2D): bool {.importc: "IsRenderTextureValid", rlImport.}
 proc drawTexturePro*(texture: RlTexture2D, source, dest: RlRectangle, origin: RlVector2, rotation: cfloat, tint: RlColor) {.importc: "DrawTexturePro", rlImport.}
 proc setTextureFilter*(texture: RlTexture2D, filter: cint) {.importc: "SetTextureFilter", rlImport.}
+proc genImageColor*(width, height: cint, color: RlColor): RlImage {.importc: "GenImageColor", rlImport.}
+proc unloadImage*(image: RlImage) {.importc: "UnloadImage", rlImport.}
+proc loadTextureFromImage*(image: RlImage): RlTexture2D {.importc: "LoadTextureFromImage", rlImport.}
+proc unloadTexture*(texture: RlTexture2D) {.importc: "UnloadTexture", rlImport.}
+proc updateTextureRec*(texture: RlTexture2D, rect: RlRectangle, pixels: pointer) {.importc: "UpdateTextureRec", rlImport.}
 
 proc drawRectangle*(posX, posY, width, height: cint, color: RlColor) {.importc: "DrawRectangle", rlImport.}
 proc drawRectangleLines*(posX, posY, width, height: cint, color: RlColor) {.importc: "DrawRectangleLines", rlImport.}
 
 proc getFontDefault*(): RlFont {.importc: "GetFontDefault", rlImport.}
-proc loadFontEx*(fileName: cstring, fontSize: cint, codepoints: ptr cint, codepointCount: cint): RlFont {.importc: "LoadFontEx", rlImport.}
 proc isFontValid*(font: RlFont): bool {.importc: "IsFontValid", rlImport.}
-proc unloadFont*(font: RlFont) {.importc: "UnloadFont", rlImport.}
-proc drawTextCodepoints*(font: RlFont, codepoints: ptr cint, codepointCount: cint, position: RlVector2, fontSize, spacing: cfloat, tint: RlColor) {.importc: "DrawTextCodepoints", rlImport.}
-proc measureTextCodepoints*(font: RlFont, codepoints: ptr cint, length: cint, fontSize, spacing: cfloat): RlVector2 {.importc: "MeasureTextCodepoints", rlImport.}
-proc getGlyphIndex*(font: RlFont, codepoint: cint): cint {.importc: "GetGlyphIndex", rlImport.}
+proc drawTextCodepoint*(font: RlFont, codepoint: cint, position: RlVector2, fontSize: cfloat, tint: RlColor) {.importc: "DrawTextCodepoint", rlImport.}
 proc getGlyphInfo*(font: RlFont, codepoint: cint): RlGlyphInfo {.importc: "GetGlyphInfo", rlImport.}
 proc getGlyphAtlasRec*(font: RlFont, codepoint: cint): RlRectangle {.importc: "GetGlyphAtlasRec", rlImport.}
 

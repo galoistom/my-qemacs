@@ -73,14 +73,21 @@ configuration, `make help` shows the current settings and build targets.
   The default build does not include s7. With plugin loading enabled, use
   `make install-s7-plugin` to build and install the optional plugin in `~/.qe`
   instead. See [the s7 guide](S7_SCHEME.md) for setup and examples.
-- **Experimental Raylib frontend (macOS and Linux):** with Nim and Raylib
-  installed, run `make qegui` after configuration. On macOS it looks for
+- **Experimental Raylib frontend (macOS and Linux):** with Nim, Raylib, and
+  FreeType development files installed, run `make qegui` after configuration.
+  On macOS it looks for
   Cascadia in the Fonts directories before trying a system monospace font.
   On Linux it uses `fc-match` (Fontconfig), when available, to find Cascadia
   Mono or another monospace font. A `CascadiaMono.ttf` in the working
   directory overrides system discovery; place `CascadiaMonoItalic.ttf`
   alongside it for italic text. Without a loadable font, `qegui` falls
   back to the built-in Raylib font.
+
+  For Powerline and other terminal icons, `qegui` also looks for Symbols Nerd
+  Font Mono, Cascadia Mono NF, or Hack Nerd Font Mono. Set
+  `QEGUI_ICON_FONT=/path/to/SymbolsNerdFontMono-Regular.ttf` to choose a fallback
+  font explicitly. This covers icons present in the font, not color emoji or
+  full system font fallback.
 
 In `qegui`, use `M-[` to enlarge text, `M-]` to shrink it, or hold `Ctrl`
 while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command

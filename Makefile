@@ -325,8 +325,10 @@ ifdef TARGET_EMBED
 EMBED_OBJS:= $(patsubst $(OBJS_DIR)/qe.o,$(OBJS_DIR)/qe_embed_main.o,$(OBJS))
 RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null || echo -I/opt/homebrew/include)
 RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null || echo -L/opt/homebrew/lib -lraylib)
+FREETYPE_CFLAGS := $(shell pkg-config --cflags freetype2 2>/dev/null || echo -I/opt/homebrew/include/freetype2)
+FREETYPE_LIBS   := $(shell pkg-config --libs freetype2 2>/dev/null || echo -L/opt/homebrew/lib -lfreetype)
 NIM ?= nim
-NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim gui/renderer.nim
+NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim gui/renderer.nim gui/font_raster.nim
 ifeq (,$(DEBUG_SUFFIX))
   NIM_FLAGS := -d:release --mm:arc
 else
@@ -362,8 +364,8 @@ qegui$(EXE): $(OBJS_DIR)/libqe.a $(DEP_LIBS) $(NIM_SRCS) Makefile
 	$(echo) NIM $@
 	$(cmd)  $(NIM) c $(NIM_FLAGS) \
 		--nimcache:$(OBJS_DIR)/nimcache \
-		--passC:"-I$(DEPTH) $(RAYLIB_CFLAGS)" \
-		--passL:"$(OBJS_DIR)/libqe.a $(DEP_LIBS) $(LDFLAGS) $(LIBS) $(RAYLIB_LIBS)" \
+		--passC:"-I$(DEPTH) $(RAYLIB_CFLAGS) $(FREETYPE_CFLAGS)" \
+		--passL:"$(OBJS_DIR)/libqe.a $(DEP_LIBS) $(LDFLAGS) $(LIBS) $(RAYLIB_LIBS) $(FREETYPE_LIBS)" \
 		-o:$@ gui/qemacs_gui.nim
 
 else
@@ -778,7 +780,7 @@ help:
 	@echo "  all [default]: build the configured targets ($(TARGETS))"
 	@echo "  qe: build the terminal editor"
 	@echo "  tqe: build the tiny editor (no s7 Scheme)"
-	@echo "  qegui: build the experimental Raylib frontend (requires Nim and Raylib)"
+	@echo "  qegui: build the experimental Raylib frontend (requires Nim, Raylib and FreeType)"
 	@echo "  libqe: build the embeddable static library (libqe.a)"
 	@echo "  s7-plugin: build the optional s7 plugin (requires plugin support to load)"
 	@echo "  install-s7-plugin: build and install the plugin into ~/.qe"
