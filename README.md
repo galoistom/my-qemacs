@@ -3,8 +3,9 @@
 This is `my-qemacs`, an experimental fork of [QEmacs](https://github.com/qemacs/qemacs),
 a small UNIX editor with Emacs-style commands and key bindings. The fork adds:
 
-- [Ido-style minibuffer completion](notes/ido-mode.md): type to filter, press
-  `C-o` to show candidates, and use `C-s` / `C-r` to cycle through them.
+- [Ido-style minibuffer completion](notes/ido-mode.md): candidates appear
+  inline as you type, with case-insensitive matching. Use `C-s` / `C-r`
+  to cycle or press `C-o` for a searchable popup.
 - [s7 Scheme scripting](S7_SCHEME.md): a REPL, editor commands and hooks, and
   an [example configuration](examples/init.scm).
 - An experimental Raylib frontend (`qegui`), built separately from the

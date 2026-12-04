@@ -97,7 +97,7 @@ static VarDef var_table[] = {
     S_VAR( "auto-pair", auto_pair, VAR_NUMBER, VAR_RW_SAVE,
            "Set to automatically insert matching brackets and quotes." )
     S_VAR( "ido-mode", ido_mode, VAR_NUMBER, VAR_RW_SAVE,
-           "Set to filter minibuffer completions incrementally as you type (ido style)." )
+           "Set to show and filter candidates inline in the minibuffer (ido style)." )
     S_VAR( "ido-flex", ido_flex, VAR_NUMBER, VAR_RW_SAVE,
            "Set to allow flex (subsequence) matching for ido completions." )
     S_VAR_F( "line-number-mode", line_number_mode, VAR_NUMBER, VAR_RW_SAVE,

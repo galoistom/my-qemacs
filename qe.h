@@ -1799,12 +1799,13 @@ void qe_save_macros(EditState *s, EditBuffer *b);
 #define COMPLETION_TAB        0
 #define COMPLETION_SPACE      1
 #define COMPLETION_OTHER      2
-#define COMPLETION_IDO_POPUP  3
 void do_minibuffer_complete(EditState *s, int type, int key, int argval);
 void do_minibuffer_complete_space(EditState *s, int key, int argval);
 void do_minibuffer_history(EditState *s, int n);
 void do_minibuffer_isearch(EditState *s, int dir);
 void do_minibuffer_exit(EditState *s, int fabort);
+int minibuffer_uses_ido(EditState *s);
+void minibuffer_accept_popup(EditState *s);
 
 void do_popup_exit(EditState *s);
 void do_toggle_read_only(EditState *s);

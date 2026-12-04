@@ -71,6 +71,7 @@ struct ISearchState {
     /* isearch */
     EditState *minibuffer;     /* set if delegated from minibuffer */
     int saved_mark;
+    int saved_offset;
     int saved_offset_top;
     int saved_y_disp;
     int start_dir;
@@ -883,7 +884,7 @@ static void isearch_cancel(EditState *s) {
     if (is) {
         int is_popup = (s->flags & WF_POPUP) && s->target_window && (s->target_window->flags & WF_MINIBUF);
         s->b->mark = is->saved_mark;
-        s->offset = is->start_offset;
+        s->offset = is->saved_offset;
         s->offset_top = is->saved_offset_top;
         s->y_disp = is->saved_y_disp;
         s->region_style = 0;
@@ -934,7 +935,7 @@ static void isearch_exit(EditState *s, int key) {
             s->offset = eb_goto_bol(s->b, s->offset);
             if (key == KEY_RET && found) {
                 QEmacsState *qs = target->qs;
-                do_minibuffer_exit(target, 0);
+                minibuffer_accept_popup(target);
                 do_refresh_complete(qs->active_window);
                 qe_display(qs);
             }
@@ -1016,6 +1017,7 @@ static ISearchState *set_search_state(EditState *s, int argval, int dir) {
         is->saved_caption = qe_strdup(s->caption);
     }
     is->saved_mark = s->b->mark;
+    is->saved_offset = s->offset;
     is->start_offset = (dir < 0 && s->offset == 0) ? s->b->total_size : s->offset;
     is->saved_offset_top = s->offset_top;
     is->saved_y_disp = s->y_disp;
@@ -1030,6 +1032,10 @@ static ISearchState *set_search_state(EditState *s, int argval, int dir) {
     if (argval != 1)
         flags |= SEARCH_FLAG_REGEX;
 #endif
+    if ((s->flags & WF_POPUP) && s->target_window
+    &&  (s->target_window->flags & WF_MINIBUF) && minibuffer_uses_ido(s->target_window)) {
+        flags = (flags & ~SEARCH_FLAG_CASE_MASK) | SEARCH_FLAG_IGNORECASE;
+    }
     is->search_flags = flags;
 
     if (s->region_style && s->b->mark != s->offset) {
