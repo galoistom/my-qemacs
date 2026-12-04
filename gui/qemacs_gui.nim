@@ -9,7 +9,8 @@ proc main() =
     stderr.writeLine("qegui: failed to initialize Raylib GUI window")
     quit(1)
   setExitKey(KEY_NULL)
-  setTargetFPS(60)
+  let refresh = getMonitorRefreshRate(getCurrentMonitor())
+  setTargetFPS(if refresh >= 30: refresh else: 60.cint)
 
   var cbs = gRenderer.makeCallbacks()
 

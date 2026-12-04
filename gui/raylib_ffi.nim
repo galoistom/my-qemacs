@@ -143,6 +143,8 @@ proc getScreenHeight*(): cint {.importc: "GetScreenHeight", rlImport.}
 proc getRenderWidth*(): cint {.importc: "GetRenderWidth", rlImport.}
 proc getRenderHeight*(): cint {.importc: "GetRenderHeight", rlImport.}
 proc getWindowScaleDPI*(): RlVector2 {.importc: "GetWindowScaleDPI", rlImport.}
+proc getCurrentMonitor*(): cint {.importc: "GetCurrentMonitor", rlImport.}
+proc getMonitorRefreshRate*(monitor: cint): cint {.importc: "GetMonitorRefreshRate", rlImport.}
 proc setExitKey*(key: cint) {.importc: "SetExitKey", rlImport.}
 proc setTargetFPS*(fps: cint) {.importc: "SetTargetFPS", rlImport.}
 proc setTraceLogLevel*(logLevel: cint) {.importc: "SetTraceLogLevel", rlImport.}
