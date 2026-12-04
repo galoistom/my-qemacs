@@ -71,6 +71,8 @@ struct ISearchState {
     /* isearch */
     EditState *minibuffer;     /* set if delegated from minibuffer */
     int saved_mark;
+    int saved_offset_top;
+    int saved_y_disp;
     int start_dir;
     int quoting;
     int dir;
@@ -882,6 +884,8 @@ static void isearch_cancel(EditState *s) {
         int is_popup = (s->flags & WF_POPUP) && s->target_window && (s->target_window->flags & WF_MINIBUF);
         s->b->mark = is->saved_mark;
         s->offset = is->start_offset;
+        s->offset_top = is->saved_offset_top;
+        s->y_disp = is->saved_y_disp;
         s->region_style = 0;
         if (is_popup) {
             s->force_highlight = 1;
@@ -1013,6 +1017,8 @@ static ISearchState *set_search_state(EditState *s, int argval, int dir) {
     }
     is->saved_mark = s->b->mark;
     is->start_offset = (dir < 0 && s->offset == 0) ? s->b->total_size : s->offset;
+    is->saved_offset_top = s->offset_top;
+    is->saved_y_disp = s->y_disp;
     is->start_dir = is->dir = dir;
     if (s->hex_mode) {
         if (s->unihex_mode)

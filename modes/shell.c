@@ -45,7 +45,7 @@
 static ModeDef shell_mode, pager_mode, compilation_mode;
 
 #define MAX_CSI_PARAMS  16
-#define MAX_OSC_SIZE    512 + MAX_FILENAME_SIZE
+#define MAX_OSC_SIZE    (512 + MAX_FILENAME_SIZE)
 
 enum QETermState {
     QE_TERM_STATE_NORM,
@@ -120,7 +120,7 @@ typedef struct ShellError {
 } ShellError;
 
 typedef struct ShellKillContext {
-    ShellState *s;
+    QEmacsState *qs;
     EditBuffer *b;
     void (*callback)(EditState*, const char*);
     EditState *e;
@@ -3744,7 +3744,7 @@ static int shell_check_curpath(ShellState *s, int offset, int trigger)
             // Push new directory onto the stack and add a property
             ShellCwdEntry *cwdp;
             p += strlen("Entering directory ");
-            if (*p == '`') p++;
+            if (*p == '`' || *p == '\'') p++;
             start = p - line;
             for (stop = start; line[stop] && line[stop] != '\''; stop++)
                 continue;
@@ -3781,7 +3781,7 @@ static int shell_check_curpath(ShellState *s, int offset, int trigger)
         //   is out of sync with the corresponding file.
         if (match_error(b, bol, NULL)) {
             if (s->cwd_stack_depth) {
-                s->cwd_stack[--s->cwd_stack_depth].error_count += 1;
+                s->cwd_stack[s->cwd_stack_depth - 1].error_count += 1;
             }
             return 1;
         }
@@ -3837,11 +3837,17 @@ static void shell_kill_process_confirm_cb(void *opaque, char *reply, CompletionD
     int yes_replied;
 
     if (reply) {
+        QEmacsState *qs = sc->qs;
+        ShellState *s;
+
         yes_replied = strequal(reply, "yes");
         qe_free(&reply);
-        if (!yes_replied)
+        if (!yes_replied || !qe_check_buffer(qs, &sc->b)
+        ||  !qe_check_window(qs, &sc->e))
             goto end;
-        shell_mode_free(sc->b, sc->s);
+        s = qe_get_buffer_mode_data(sc->b, &shell_mode, NULL);
+        if (s && s->pid > 0)
+            shell_mode_free(sc->b, s);
         sc->callback(sc->e, sc->cmd);
     }
 
@@ -3854,21 +3860,22 @@ static int shell_check_active_process(QEmacsState *qs, const char *bufname,
                                       void (*cb)(EditState*, const char*),
                                       EditState *e, const char *cmd)
 {
-    EditBuffer *b;
     char buf[256];
+    ShellState *s;
+    ShellKillContext *sc;
+    EditBuffer *b = qe_find_buffer_name(qs, bufname);
 
-    b = qe_find_buffer_name(qs, bufname);
     if (b == NULL)
         return 0;
 
-    ShellState *s = qe_get_buffer_mode_data(b, &shell_mode, NULL);
+    s = qe_get_buffer_mode_data(b, &shell_mode, NULL);
     if (s == NULL || s->pid < 0)
         return 0;
 
-    ShellKillContext *sc = qe_mallocz(ShellKillContext);
+    sc = qe_mallocz(ShellKillContext);
     if (!sc)
         return 0;
-    sc->s = s;
+    sc->qs = qs;
     sc->e = e;
     sc->b = b;
     sc->callback = cb;
