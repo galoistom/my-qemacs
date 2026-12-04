@@ -111,6 +111,13 @@ typedef struct QEEmbedDisplayCallbacks {
     void (*on_sound_bell)(void *user_data);
     void (*on_set_clipboard)(void *user_data, char *utf8_text);
     char *(*on_get_clipboard)(void *user_data);
+    /* Read-only, tightly packed RGBA8 pixels. Treat id as an opaque token
+       valid until on_release_picture. Return zero on success. */
+    int (*on_draw_picture)(void *user_data, void *id, void *pixels,
+                           int width, int height,
+                           int dst_x, int dst_y, int dst_w, int dst_h,
+                           int src_x, int src_y, int src_w, int src_h);
+    void (*on_release_picture)(void *user_data, void *id);
 } QEEmbedDisplayCallbacks;
 
 QEmacsState *qe_embed_start(int argc, char **argv, const QEEmbedDisplayCallbacks *cbs);

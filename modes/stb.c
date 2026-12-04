@@ -44,7 +44,9 @@ typedef struct ImageState {
     QEPicture pic;
 
     void *stb_image;
-    int stb_x, stb_y, stb_channels;
+    int stb_channels;
+    int attempted;
+    unsigned int file_load_count;
 
 } ImageState;
 
@@ -60,48 +62,36 @@ static void image_display(EditState *s) {
     QEColor col = qe_styles[QE_STYLE_GUTTER].bg_color;
 
     if (s->display_invalid) {
-        if (ms && ms->stb_image) {
-#if 0
-            int x0, y0, w, h;
-
-            /* No scaling */
-            w = min_int(s->width, ms->pic.width);
-            h = min_int(s->height, ms->pic.height / s->screen->dpy.yfactor);
-            x0 = (s->width - w) / 2;
-            y0 = (s->height - h) / 2;
-            qe_draw_picture(s->screen, s->xleft + x0, s->ytop + y0, w, h,
-                            &ms->pic, 0, 0, w, h * s->screen->dpy.yfactor,
-                            0, QERGB(128, 128, 128));
-            fill_window_slack(s, x0, y0, w, h, col);
-            put_status(s, "%dx%dx%d",
-                       ms->pic.width, ms->pic.height, ms->stb_channels * 8);
-#else
-            int x0 = 0;
-            int y0 = 0;
+        /* The background must also be painted under transparent pixels. */
+        fill_rectangle(s->screen, s->xleft, s->ytop, s->width, s->height, col);
+        if (ms && ms->stb_image && s->width > 0 && s->height > 0) {
+            int yfactor = s->screen->dpy.yfactor;
             int w = ms->pic.width;
-            int h = (ms->pic.height + s->screen->dpy.yfactor - 1) / s->screen->dpy.yfactor;
-            int factor = 1024;
+            int h = (ms->pic.height + yfactor - 1) / yfactor;
+            int scale = s->width == s->cols ? 1 : 4;
+            int max_w = min_int(s->width, w * scale);
+            int max_h = min_int(s->height, h * scale);
 
-            if (w > 0 && h > 0) {
-                /* compute scaling factor for scale up or down */
-                factor = min_int(4 * 1024, min_int(s->width * 1024 / w, s->height * 1024 / h));
-                /* Do not scale up on text display */
-                if (factor < 1024 || s->width != s->cols) {
-                    w = ((w * factor) + 512) / 1024;
-                    h = ((h * factor) + 512) / 1024;
-                }
-                x0 = (s->width - w) / 2;
-                y0 = (s->height - h) / 2;
-                qe_draw_picture(s->screen, s->xleft + x0, s->ytop + y0, w, h,
-                                &ms->pic, 0, 0, ms->pic.width, ms->pic.height,
-                                0, QERGB(128, 128, 128));
+            if ((int64_t)max_w * h <= (int64_t)max_h * w) {
+                h = max_int(1, (int64_t)h * max_w / w);
+                w = max_w;
+            } else {
+                w = max_int(1, (int64_t)w * max_h / h);
+                h = max_h;
             }
-            fill_window_slack(s, x0, y0, w, h, col);
-            put_status(s, "%dx%dx%d",
-                       ms->pic.width, ms->pic.height, ms->stb_channels * 8);
-#endif
-        } else {
-            fill_rectangle(s->screen, s->xleft, s->ytop, s->width, s->height, col);
+            int result = qe_draw_picture(s->screen,
+                                         s->xleft + (s->width - w) / 2,
+                                         s->ytop + (s->height - h) / 2, w, h,
+                                         &ms->pic, 0, 0, ms->pic.width, ms->pic.height,
+                                         QEBITMAP_DRAW_STATIC, QERGB(128, 128, 128));
+            if (s->qs->active_window == s) {
+                if (result == 2) {
+                    put_status(s, "Could not display image: %s", s->b->filename);
+                } else {
+                    put_status(s, "%dx%dx%d",
+                               ms->pic.width, ms->pic.height, ms->stb_channels * 8);
+                }
+            }
         }
         s->display_invalid = 0;
     }
@@ -120,33 +110,39 @@ static void image_display(EditState *s) {
     }
 }
 
-static void image_display_hook(EditState *s) {
-    ImageState *ms = image_get_state(s, 0);
-
-    if (ms && !ms->stb_image) {
-        ms->stb_image = stbi_load(s->b->filename,
-                                  &ms->stb_x, &ms->stb_y, &ms->stb_channels, 4);
-        if (ms->stb_image) {
-            ms->pic.width = ms->stb_x;
-            ms->pic.height = ms->stb_y;
-            ms->pic.format = QEBITMAP_FORMAT_BGRA32;
-            ms->pic.data[0] = ms->stb_image;
-            ms->pic.linesize[0] = ms->stb_x * 4;
-        } else {
-            put_error(s, "stbi_load error");
-        }
-    }
-    edit_invalidate(s, 1);
-}
-
 static void image_mode_free(EditBuffer *b, void *state) {
     ImageState *ms = state;
+    QEditScreen *screen = b->qs->screen;
 
     if (ms->stb_image) {
+        if (screen && screen->dpy.dpy_release_picture)
+            screen->dpy.dpy_release_picture(screen, &ms->pic);
         stbi_image_free(ms->stb_image);
         ms->stb_image = NULL;
         ms->pic.data[0] = NULL;
     }
+}
+
+static void image_display_hook(EditState *s) {
+    ImageState *ms = image_get_state(s, 0);
+
+    if (ms && (!ms->attempted || ms->file_load_count != s->b->file_load_count)) {
+        image_mode_free(s->b, ms);
+        ms->attempted = 1;
+        ms->file_load_count = s->b->file_load_count;
+        ms->stb_image = stbi_load(s->b->filename, &ms->pic.width,
+                                  &ms->pic.height, &ms->stb_channels, 4);
+        if (ms->stb_image) {
+            /* In the legacy QEPicture conversion, BGRA32 means R,G,B,A
+               bytes; RGBA32 holds native QEColor integers instead. */
+            ms->pic.format = QEBITMAP_FORMAT_BGRA32;
+            ms->pic.data[0] = ms->stb_image;
+            ms->pic.linesize[0] = ms->pic.width * 4;
+        } else {
+            put_error(s, "Could not decode image: %s", s->b->filename);
+        }
+    }
+    edit_invalidate(s, 1);
 }
 
 static ModeDef stb_mode = {

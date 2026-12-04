@@ -62,6 +62,7 @@ const
 
   TEXTURE_FILTER_POINT* = 0.cint
   TEXTURE_FILTER_BILINEAR* = 1.cint
+  PIXELFORMAT_UNCOMPRESSED_R8G8B8A8* = 7.cint
 
   KEY_NULL* = 0.cint
   KEY_APOSTROPHE* = 39.cint
@@ -195,3 +196,5 @@ proc rlEnableScissorTest*() {.importc: "rlEnableScissorTest", rlglImport.}
 proc rlDisableScissorTest*() {.importc: "rlDisableScissorTest", rlglImport.}
 proc rlScissor*(x, y, width, height: cint) {.importc: "rlScissor", rlglImport.}
 proc rlDrawRenderBatchActive*() {.importc: "rlDrawRenderBatchActive", rlglImport.}
+proc rlDisableColorBlend*() {.importc: "rlDisableColorBlend", rlglImport.}
+proc rlEnableColorBlend*() {.importc: "rlEnableColorBlend", rlglImport.}

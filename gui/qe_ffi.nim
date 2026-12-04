@@ -57,6 +57,9 @@ type
     on_sound_bell*: proc(userData: pointer) {.cdecl.}
     on_set_clipboard*: proc(userData: pointer, utf8Text: cstring) {.cdecl.}
     on_get_clipboard*: proc(userData: pointer): cstring {.cdecl.}
+    on_draw_picture*: proc(userData, id, pixels: pointer, width, height,
+                           x, y, w, h, sx, sy, sw, sh: cint): cint {.cdecl.}
+    on_release_picture*: proc(userData, id: pointer) {.cdecl.}
 
 const
   QE_EMBED_FONT_BOLD* = 0x0010.cint

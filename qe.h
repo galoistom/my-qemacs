@@ -481,6 +481,7 @@ struct EditBuffer {
     mode_t file_mode;        /* unix file mode */
     time_t file_mtime;       /* file last modification time */
     off_t file_size;         /* file size at load time */
+    unsigned int file_load_count; /* successful loads, including reloads */
     const char name[MAX_BUFFERNAME_SIZE];     /* buffer name */
     const char filename[MAX_FILENAME_SIZE];   /* file name */
 

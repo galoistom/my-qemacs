@@ -89,8 +89,15 @@ configuration, `make help` shows the current settings and build targets.
   font explicitly. This covers icons present in the font, not color emoji or
   full system font fallback.
 
-In `qegui`, use `M-[` to enlarge text, `M-]` to shrink it, or hold `Ctrl`
-while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command
+  Open a supported image file (such as PNG or JPEG) with `find-file` to view
+  it in the editor pane. Image mode preserves the aspect ratio, handles PNG
+  transparency, and fits the image to the pane (up to 4×). This is a file
+  viewer, not inline images or animation playback. On an X11 desktop, run
+  `python3 tests/gui/test_images.py` to smoke-test PNG and JPEG rendering
+  (requires Pillow, ImageMagick and xdotool).
+
+`qegui` does not flash the window on a bell. Use `M-[` to enlarge text,
+`M-]` to shrink it, or hold `Ctrl` while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command
 shortcut modifier plus `0` on macOS (left Option or right Command).
 On Linux both Alt keys send Emacs Meta (`M-`) and Super remains a desktop
 modifier. On macOS the existing left-side swap stays in place: left Command

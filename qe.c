@@ -2866,6 +2866,7 @@ static int reload_buffer(EditState *s, EditBuffer *b, int reload)
             b->file_mtime = st.st_mtime;
             b->file_size = st.st_size;
         }
+        b->file_load_count++;
         return ret;
     }
 }

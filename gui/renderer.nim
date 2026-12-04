@@ -1,4 +1,4 @@
-import std/[os, math]
+import std/[os, math, tables]
 when defined(linux):
   import std/[osproc, strutils]
 import raylib_ffi, qe_ffi, font_raster
@@ -31,7 +31,7 @@ type
     cursorX*, cursorY*, cursorW*, cursorH*: cint
     cursorVisible*: bool
     lastInputTime*: float64
-    bellFlashUntil*: float64
+    pictures: Table[pointer, RlTexture2D]
 
     fontPathRegular*: string
     fontPathItalic*: string
@@ -212,6 +212,10 @@ proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
 proc cbClose(userData: pointer) {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
   r[].endTextureModeIfActive()
+  for texture in r.pictures.values:
+    if texture.id != 0:
+      unloadTexture(texture)
+  r.pictures.clear()
   if r.rtValid:
     unloadRenderTexture(r.rt)
     r.rtValid = false
@@ -377,10 +381,41 @@ proc cbCursorAt(userData: pointer, x, y, w, h: cint) {.cdecl.} =
   r.cursorVisible = true
   r.needsRedraw = true
 
-proc cbSoundBell(userData: pointer) {.cdecl.} =
+proc cbDrawPicture(userData, id, pixels: pointer, width, height,
+                   x, y, w, h, sx, sy, sw, sh: cint): cint {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
-  r.bellFlashUntil = getTime() + 0.08
+  if not r.rtValid or w <= 0 or h <= 0 or sw <= 0 or sh <= 0:
+    return -1
+
+  if not r.pictures.hasKey(id):
+    # Borrow the decoded pixels only for the synchronous upload. Image mode
+    # owns the buffer, and the GPU copy stays valid across resize/redraw.
+    let image = RlImage(data: pixels, width: width, height: height, mipmaps: 1,
+                        format: PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+    let texture = loadTextureFromImage(image)
+    if texture.id != 0:
+      setTextureFilter(texture, TEXTURE_FILTER_BILINEAR)
+    r.pictures[id] = texture
+
+  let texture = r.pictures[id]
+  if texture.id == 0:
+    return -1
+  r[].ensureTextureMode()
+  let src = RlRectangle(x: cfloat(sx), y: cfloat(sy), width: cfloat(sw), height: cfloat(sh))
+  let dst = RlRectangle(x: cfloat(x), y: cfloat(y), width: cfloat(w), height: cfloat(h))
+  drawTexturePro(texture, src, dst, RlVector2(), 0.0f,
+                 RlColor(r: 255, g: 255, b: 255, a: 255))
   r.needsRedraw = true
+  return 0
+
+proc cbReleasePicture(userData, id: pointer) {.cdecl.} =
+  let r = cast[ptr GuiRenderer](userData)
+  let texture = r.pictures.getOrDefault(id)
+  if texture.id != 0:
+    if r.inTextureMode:
+      rlDrawRenderBatchActive()
+    unloadTexture(texture)
+  r.pictures.del(id)
 
 proc cbSetClipboard(userData: pointer, utf8Text: cstring) {.cdecl.} =
   if utf8Text != nil:
@@ -409,9 +444,10 @@ proc makeCallbacks*(r: var GuiRenderer): QEEmbedDisplayCallbacks =
     on_text_metrics: cbTextMetrics,
     on_draw_text: cbDrawText,
     on_cursor_at: cbCursorAt,
-    on_sound_bell: cbSoundBell,
     on_set_clipboard: cbSetClipboard,
     on_get_clipboard: cbGetClipboard,
+    on_draw_picture: cbDrawPicture,
+    on_release_picture: cbReleasePicture,
   )
 
 proc presentFrame*(r: var GuiRenderer) =
@@ -434,8 +470,14 @@ proc presentFrame*(r: var GuiRenderer) =
       width: cfloat(sw),
       height: cfloat(sh)
     )
+    # The editor frame is already composited over its own background.
+    # Copy it as-is rather than blending semi-transparent pixels a second time.
+    rlDrawRenderBatchActive()
+    rlDisableColorBlend()
     drawTexturePro(r.rt.texture, src, dst, RlVector2(x: 0.0f, y: 0.0f), 0.0f,
                    RlColor(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8))
+    rlDrawRenderBatchActive()
+    rlEnableColorBlend()
 
   if r.cursorVisible:
     let scale = if r.dpiScale > 0.0f: r.dpiScale else: 1.0f
@@ -453,9 +495,6 @@ proc presentFrame*(r: var GuiRenderer) =
         drawRectangleLines(cx, cy, cw, ch, RlColor(r: 0x50'u8, g: 0xfa'u8, b: 0x7b'u8, a: 220'u8))
     else:
       drawRectangleLines(cx, cy, cw, ch, RlColor(r: 0x62'u8, g: 0x72'u8, b: 0xa4'u8, a: 200'u8))
-
-  if now < r.bellFlashUntil:
-    drawRectangle(0, 0, sw, sh, RlColor(r: 0xff'u8, g: 0x55'u8, b: 0x55'u8, a: 32'u8))
 
   endDrawing()
   r.needsRedraw = false

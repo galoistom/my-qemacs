@@ -240,6 +240,30 @@ static void embed_dpy_selection_request(QEditScreen *s)
     }
 }
 
+static int embed_dpy_draw_picture(qe__unused__ QEditScreen *s,
+                                  int x, int y, int w, int h,
+                                  const QEPicture *ip,
+                                  int sx, int sy, int sw, int sh, int flags)
+{
+    /* Only static byte-wise RGBA pictures (legacy QEPicture BGRA32). */
+    if (!embed_cbs.on_draw_picture || !(flags & QEBITMAP_DRAW_STATIC)
+    ||  ip->format != QEBITMAP_FORMAT_BGRA32 || !ip->data[0]
+    ||  ip->width <= 0 || ip->height <= 0
+    ||  (int64_t)ip->width * 4 != ip->linesize[0]) {
+        return -1;
+    }
+    return embed_cbs.on_draw_picture(embed_cbs.user_data, (void *)ip, ip->data[0],
+                                     ip->width, ip->height, x, y, w, h,
+                                     sx, sy, sw, sh);
+}
+
+static void embed_dpy_release_picture(qe__unused__ QEditScreen *s,
+                                      const QEPicture *ip)
+{
+    if (embed_cbs.on_release_picture)
+        embed_cbs.on_release_picture(embed_cbs.user_data, (void *)ip);
+}
+
 static QEDisplay embed_dpy = {
     "raylib", 1, 1,
     embed_dpy_probe,
@@ -263,13 +287,14 @@ static QEDisplay embed_dpy = {
     NULL, /* dpy_bmp_draw */
     NULL, /* dpy_bmp_lock */
     NULL, /* dpy_bmp_unlock */
-    NULL, /* dpy_draw_picture */
+    embed_dpy_draw_picture,
     NULL, /* dpy_full_screen */
     NULL, /* dpy_describe */
     embed_dpy_sound_bell,
     NULL, /* dpy_suspend */
     qe_dpy_error,
     NULL, /* next */
+    embed_dpy_release_picture,
 };
 
 QEmacsState *qe_embed_start(int argc, char **argv, const QEEmbedDisplayCallbacks *cbs)

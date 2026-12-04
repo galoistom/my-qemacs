@@ -58,6 +58,8 @@ typedef struct QEBitmap {
 
 /* draw options */
 #define QEBITMAP_DRAW_HWZOOM 0x0001
+/* Pixel data is stable until dpy_release_picture is called. */
+#define QEBITMAP_DRAW_STATIC 0x0002
 
 /* user visible picture data (to modify content) */
 typedef struct QEPicture {
@@ -126,6 +128,7 @@ struct QEDisplay {
     void (*dpy_suspend)(QEditScreen *s);
     void (*dpy_error)(QEditScreen *s, const char *fmt, ...) qe__attr_printf(2,3);
     QEDisplay *next;
+    void (*dpy_release_picture)(QEditScreen *s, const QEPicture *ip);
 };
 
 struct QEditScreen {
