@@ -128,6 +128,9 @@ void qe_embed_resize(QEmacsState *qs, int width, int height);
 void qe_embed_refresh(QEmacsState *qs);
 /* Call before resizing or refreshing when frontend font metrics change. */
 void qe_embed_invalidate_fonts(QEmacsState *qs);
+/* Logical size before DPI scaling; zero zoom steps restores the base size. */
+int qe_embed_font_size(void);
+void qe_embed_zoom_font(int steps);
 void qe_embed_send_char(QEmacsState *qs, uint32_t codepoint, int mods);
 void qe_embed_send_special_key(QEmacsState *qs, QEEmbedSpecialKey key, int mods);
 void qe_embed_send_mouse(QEmacsState *qs, int ev_kind, int x, int y, int button, int mods);

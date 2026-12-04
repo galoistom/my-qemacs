@@ -103,6 +103,25 @@ On Linux both Alt keys send Emacs Meta (`M-`) and Super remains a desktop
 modifier. On macOS the existing left-side swap stays in place: left Command
 and right Option send Meta.
 
+Zoom is configurable in `~/.qe/init.scm` when s7 is enabled:
+
+```scheme
+(qe-set-var "gui-font-size" 18)     ; base size and reset target (default 15)
+(qe-set-var "gui-font-zoom-step" 1) ; per key or Ctrl-wheel step (default 2)
+
+(qe-bind "f8" "gui-zoom-in")
+(qe-bind "f9" "gui-zoom-out")
+(qe-bind "f10" "gui-zoom-reset")
+```
+
+The commands are also available via `M-x`. The global defaults are `M-[`,
+`M-]`, and `C-0` (the macOS reset shortcut dispatches `C-0`). Mode-specific
+bindings take precedence (for example, C mode uses `M-[` / `M-]` for
+conditional navigation). Use the optional mode argument to `qe-bind` to
+change a mode-local binding, or `qe-unbind` to remove an old global shortcut.
+Full-screen shell programs may capture keyboard shortcuts; Ctrl-wheel still
+zooms. `gui-current-font-size` is read-only and excludes DPI scaling.
+
 `M-x shell` closes its buffer and returns to the previous buffer when the
 shell exits normally. Compilation and shell command output remain available.
 

@@ -4,10 +4,89 @@
 
 #include "qe.h"
 #include "qe_embed.h"
+#include "variables.h"
 
 static QEEmbedDisplayCallbacks embed_cbs;
 static char *embed_last_clipboard;
 static size_t embed_last_clipboard_len;
+
+enum { GUI_FONT_MIN = 8, GUI_FONT_MAX = 36, GUI_FONT_DEFAULT = 15 };
+static int gui_font_size = GUI_FONT_DEFAULT;
+static int gui_zoom_step = 2;
+static int gui_current_font_size = GUI_FONT_DEFAULT;
+
+int qe_embed_font_size(void)
+{
+    return gui_current_font_size;
+}
+
+void qe_embed_zoom_font(int steps)
+{
+    int range = GUI_FONT_MAX - GUI_FONT_MIN;
+
+    if (steps == 0) {
+        gui_current_font_size = gui_font_size;
+    } else {
+        steps = clamp_int(steps, -range, range);
+        gui_current_font_size = clamp_int(gui_current_font_size + steps * gui_zoom_step,
+                                         GUI_FONT_MIN, GUI_FONT_MAX);
+    }
+}
+
+static QVarType set_gui_zoom_var(qe__unused__ EditState *s, VarDef *vp,
+                                 void *ptr, const char *str, int num)
+{
+    int is_size = ptr == &gui_font_size;
+    long n = num;
+
+    if (str) {
+        const char *end;
+        n = strtol_c(str, &end, 0);
+        if (end == str || *end)
+            return VAR_INVALID;
+    }
+    if (n < (is_size ? GUI_FONT_MIN : 1)
+    ||  n > (is_size ? GUI_FONT_MAX : GUI_FONT_MAX - GUI_FONT_MIN)) {
+        return VAR_INVALID;
+    }
+    if (*(int *)ptr != n) {
+        *(int *)ptr = (int)n;
+        vp->modified = 1;
+    }
+    if (is_size)
+        qe_embed_zoom_font(0);
+    return VAR_NUMBER;
+}
+
+static VarDef gui_zoom_vars[] = {
+    G_VAR_F("gui-font-size", gui_font_size, VAR_NUMBER, VAR_RW_SAVE, set_gui_zoom_var,
+            "Base GUI font size (8-36); setting it also resets the current size." )
+    G_VAR_F("gui-font-zoom-step", gui_zoom_step, VAR_NUMBER, VAR_RW_SAVE, set_gui_zoom_var,
+            "GUI font pixels per zoom step (1-28)." )
+    G_VAR("gui-current-font-size", gui_current_font_size, VAR_NUMBER, VAR_RO,
+          "Current GUI font size, before display DPI scaling." )
+};
+
+static void do_gui_zoom(qe__unused__ EditState *s, int steps)
+{
+    qe_embed_zoom_font(steps);
+}
+
+static const CmdDef gui_zoom_commands[] = {
+    CMD1("gui-zoom-in", "M-[", "Increase the GUI font size", do_gui_zoom, 1)
+    CMD1("gui-zoom-out", "M-]", "Decrease the GUI font size", do_gui_zoom, -1)
+    CMD1("gui-zoom-reset", "C-0", "Restore the configured GUI font size", do_gui_zoom, 0)
+};
+
+/* Register before init.scm so configuration can set variables and bind keys. */
+static int qe_embed_register_zoom(QEmacsState *qs)
+{
+    qe_register_variables(qs, gui_zoom_vars, countof(gui_zoom_vars));
+    qe_register_commands(qs, NULL, gui_zoom_commands, countof(gui_zoom_commands));
+    return 0;
+}
+
+qe_module_init(qe_embed_register_zoom);
 
 static int embed_dpy_probe(void)
 {

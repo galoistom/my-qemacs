@@ -5,7 +5,6 @@ import raylib_ffi, qe_ffi, font_raster
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
-  DefaultFontSize = 15 # logical pixels for the default 12pt QEmacs style
 
 type
   FontSlot* = object
@@ -186,8 +185,11 @@ proc updateFontScale*(r: var GuiRenderer): bool =
   result = scale != r.fontScale
   r.fontScale = scale
 
-proc zoomFont*(r: var GuiRenderer, qs: ptr QEmacsState, delta: int) =
-  r.fontSize = if delta == 0: DefaultFontSize else: clamp(r.fontSize + delta, 8, 36)
+proc syncFontSize*(r: var GuiRenderer, qs: ptr QEmacsState) =
+  let size = int(qe_embed_font_size())
+  if size == r.fontSize:
+    return
+  r.fontSize = size
   if r.updateFontScale():
     r.endTextureModeIfActive()
     qe_embed_invalidate_fonts(qs)
@@ -197,7 +199,7 @@ proc zoomFont*(r: var GuiRenderer, qs: ptr QEmacsState, delta: int) =
 
 proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
-  r.fontSize = DefaultFontSize
+  r.fontSize = int(qe_embed_font_size())
   discard r[].updateFontScale()
   r[].findEditorFonts()
 

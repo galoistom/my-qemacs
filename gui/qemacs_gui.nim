@@ -66,6 +66,7 @@ proc main() =
 
     # Poll QEmacs timers, bottom halves, and PTY/process I/O (M-x shell, etc.)
     discard qe_embed_poll(qs, 0)
+    gRenderer.syncFontSize(qs)
 
     gRenderer.presentFrame()
 

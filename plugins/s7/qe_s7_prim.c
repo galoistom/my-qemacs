@@ -922,7 +922,10 @@ static s7_pointer g_qe_set_var(s7_scheme *sc, s7_pointer args)
     name = prim_str(sc, s7_car(args), "qe-set-var");
     val = s7_cadr(args);
     if (s7_is_integer(val)) {
-        ret = qe_set_variable(s, name, NULL, (int)s7_integer(val));
+        s7_int num = s7_integer(val);
+        if (num < INT_MIN || num > INT_MAX)
+            return s7_f(sc);
+        ret = qe_set_variable(s, name, NULL, (int)num);
     } else if (s7_is_string(val)) {
         ret = qe_set_variable(s, name, s7_string(val), 0);
     } else {

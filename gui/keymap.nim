@@ -70,37 +70,25 @@ const RepeatableExtraKeys = [
   KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_LEFT
 ]
 
-proc dispatchKeyCode(qs: ptr QEmacsState, r: var GuiRenderer, k: cint,
+proc dispatchKeyCode(qs: ptr QEmacsState, k: cint,
                      shiftDown, ctrlDown, metaDown, cmdDown: bool,
                      qeMods: cint): bool =
   if isModifierOrUnusedKey(k):
     return false
 
-  when defined(macosx):
-    let resetDown = cmdDown and not ctrlDown and not metaDown
-  else:
+  when not defined(macosx):
     if cmdDown: # Do not turn desktop Super shortcuts into editor input.
       return false
-    let resetDown = ctrlDown and not metaDown
-
-  if metaDown and not ctrlDown and not cmdDown and not shiftDown:
-    case k
-    of KEY_LEFT_BRACKET:
-      r.zoomFont(qs, 2)
-      return true
-    of KEY_RIGHT_BRACKET:
-      r.zoomFont(qs, -2)
-      return true
-    else:
-      discard
-
-  if resetDown and k == KEY_ZERO and not shiftDown:
-    r.zoomFont(qs, 0)
-    return true
 
   when defined(macosx):
     if cmdDown and not ctrlDown and not metaDown:
       case k
+      of KEY_ZERO:
+        if shiftDown:
+          return false
+        # Dispatch the existing Mac reset chord through the bindable keymap.
+        qe_embed_send_char(qs, uint32(ord('0')), QE_EMBED_MOD_CONTROL)
+        return true
       of KEY_Q:
         qe_embed_send_special_key(qs, QE_EMBED_KEY_QUIT, 0)
         qe_embed_send_special_key(qs, QE_EMBED_KEY_EXIT, 0)
@@ -157,7 +145,7 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
     if pressedCount < pressedInFrame.len:
       pressedInFrame[pressedCount] = k
       pressedCount += 1
-    if dispatchKeyCode(qs, r, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
+    if dispatchKeyCode(qs, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
       hadInput = true
 
   # 2. Handle key repeat for special keys or modified shortcuts (C-n, C-p, M-f, Backspace, etc.)
@@ -170,7 +158,7 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
           break
       if not alreadySeen:
         if ctrlDown or metaDown or cmdDown or isRepeatableSpecialKey(k):
-          if dispatchKeyCode(qs, r, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
+          if dispatchKeyCode(qs, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
             hadInput = true
 
   if ctrlDown or metaDown:
@@ -218,7 +206,7 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
   if wheel != 0.0f:
     let steps = max(1, int(abs(round(wheel))))
     if ctrlDown and not cmdDown and not metaDown:
-      r.zoomFont(qs, if wheel > 0.0f: 2 * steps else: -2 * steps)
+      qe_embed_zoom_font(cint(if wheel > 0.0f: steps else: -steps))
     else:
       let btn = if wheel > 0.0f: QE_EMBED_WHEEL_UP else: QE_EMBED_WHEEL_DOWN
       for _ in 0 ..< steps:

@@ -67,9 +67,10 @@ def inspect_png(frame):
 
 
 @contextmanager
-def editor(work, *args):
+def editor(work, *args, load_init=False):
     env = {**os.environ, "HOME": str(work)}
-    with subprocess.Popen((str(ROOT / "qegui"), "-q", *args), cwd=work, env=env,
+    options = [] if load_init else ["-q"]
+    with subprocess.Popen((str(ROOT / "qegui"), *options, *args), cwd=work, env=env,
                           stdout=subprocess.DEVNULL) as proc:
         try:
             window = xdotool("search", "--sync", "--onlyvisible", "--pid", str(proc.pid),
