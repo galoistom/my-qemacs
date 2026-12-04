@@ -332,6 +332,12 @@ void qe_embed_refresh(QEmacsState *qs)
     qe_handle_event(qs, ev);
 }
 
+void qe_embed_invalidate_fonts(QEmacsState *qs)
+{
+    if (qs && qs->screen)
+        free_font_cache(qs->screen);
+}
+
 static int translate_mods(int mods)
 {
     int state = 0;

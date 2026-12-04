@@ -1,10 +1,9 @@
 import std/math
 import raylib_ffi, qe_ffi, renderer
 
-# Swap Left Command (KEY_LEFT_SUPER) and Left Option (KEY_LEFT_ALT):
-# - Physical Left Command + Right Option -> Emacs Meta (M-)
-# - Physical Left Option + Right Command -> macOS Command (copy/paste/quit)
-const SwapLeftCmdOpt* = true
+# On macOS, keep the left Command/Option swap: left Command and right
+# Option are Meta; left Option and right Command are application shortcuts.
+# On Linux both Alt keys are Meta, and Super is reserved for the desktop.
 
 proc mapSpecialKey(k: cint): QEEmbedSpecialKey =
   case k
@@ -71,26 +70,49 @@ const RepeatableExtraKeys = [
   KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_LEFT
 ]
 
-proc dispatchKeyCode(qs: ptr QEmacsState, k: cint,
+proc dispatchKeyCode(qs: ptr QEmacsState, r: var GuiRenderer, k: cint,
                      shiftDown, ctrlDown, metaDown, cmdDown: bool,
                      qeMods: cint): bool =
   if isModifierOrUnusedKey(k):
     return false
 
-  if cmdDown and not ctrlDown and not metaDown:
+  when defined(macosx):
+    let resetDown = cmdDown and not ctrlDown and not metaDown
+  else:
+    if cmdDown: # Do not turn desktop Super shortcuts into editor input.
+      return false
+    let resetDown = ctrlDown and not metaDown
+
+  if metaDown and not ctrlDown and not cmdDown and not shiftDown:
     case k
-    of KEY_Q:
-      qe_embed_send_special_key(qs, QE_EMBED_KEY_QUIT, 0)
-      qe_embed_send_special_key(qs, QE_EMBED_KEY_EXIT, 0)
+    of KEY_LEFT_BRACKET:
+      r.zoomFont(qs, 2)
       return true
-    of KEY_C:
-      qe_embed_cmd_copy(qs)
-      return true
-    of KEY_V:
-      qe_embed_cmd_yank(qs)
+    of KEY_RIGHT_BRACKET:
+      r.zoomFont(qs, -2)
       return true
     else:
-      return false
+      discard
+
+  if resetDown and k == KEY_ZERO and not shiftDown:
+    r.zoomFont(qs, 0)
+    return true
+
+  when defined(macosx):
+    if cmdDown and not ctrlDown and not metaDown:
+      case k
+      of KEY_Q:
+        qe_embed_send_special_key(qs, QE_EMBED_KEY_QUIT, 0)
+        qe_embed_send_special_key(qs, QE_EMBED_KEY_EXIT, 0)
+        return true
+      of KEY_C:
+        qe_embed_cmd_copy(qs)
+        return true
+      of KEY_V:
+        qe_embed_cmd_yank(qs)
+        return true
+      else:
+        return false
 
   let sk = mapSpecialKey(k)
   if sk != QE_EMBED_KEY_NONE:
@@ -115,11 +137,10 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
   let lSuperDown = isKeyDown(KEY_LEFT_SUPER)
   let rSuperDown = isKeyDown(KEY_RIGHT_SUPER)
 
-  let (metaDown, cmdDown) =
-    if SwapLeftCmdOpt:
-      (lSuperDown or rAltDown, lAltDown or rSuperDown)
-    else:
-      (lAltDown or rAltDown, lSuperDown or rSuperDown)
+  when defined(macosx):
+    let (metaDown, cmdDown) = (lSuperDown or rAltDown, lAltDown or rSuperDown)
+  else:
+    let (metaDown, cmdDown) = (lAltDown or rAltDown, lSuperDown or rSuperDown)
 
   var qeMods: cint = 0
   if shiftDown: qeMods = qeMods or QE_EMBED_MOD_SHIFT
@@ -136,7 +157,7 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
     if pressedCount < pressedInFrame.len:
       pressedInFrame[pressedCount] = k
       pressedCount += 1
-    if dispatchKeyCode(qs, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
+    if dispatchKeyCode(qs, r, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
       hadInput = true
 
   # 2. Handle key repeat for special keys or modified shortcuts (C-n, C-p, M-f, Backspace, etc.)
@@ -148,8 +169,8 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
           alreadySeen = true
           break
       if not alreadySeen:
-        if ctrlDown or metaDown or isRepeatableSpecialKey(k):
-          if dispatchKeyCode(qs, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
+        if ctrlDown or metaDown or cmdDown or isRepeatableSpecialKey(k):
+          if dispatchKeyCode(qs, r, k, shiftDown, ctrlDown, metaDown, cmdDown, qeMods):
             hadInput = true
 
   if ctrlDown or metaDown:
@@ -196,9 +217,12 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
   let wheel = getMouseWheelMove()
   if wheel != 0.0f:
     let steps = max(1, int(abs(round(wheel))))
-    let btn = if wheel > 0.0f: QE_EMBED_WHEEL_UP else: QE_EMBED_WHEEL_DOWN
-    for _ in 0 ..< steps:
-      qe_embed_send_mouse(qs, QE_EMBED_MOUSE_PRESS, mx, my, btn, qeMods)
+    if ctrlDown and not cmdDown and not metaDown:
+      r.zoomFont(qs, if wheel > 0.0f: 2 * steps else: -2 * steps)
+    else:
+      let btn = if wheel > 0.0f: QE_EMBED_WHEEL_UP else: QE_EMBED_WHEEL_DOWN
+      for _ in 0 ..< steps:
+        qe_embed_send_mouse(qs, QE_EMBED_MOUSE_PRESS, mx, my, btn, qeMods)
     hadInput = true
 
   if hadInput:

@@ -736,7 +736,7 @@ TAGS: force
 	etags *.[ch]
 
 # s7 Scheme plugin (see S7_SCHEME.md)
-.PHONY: s7-plugin install-s7-plugin test-s7 test-ido
+.PHONY: s7-plugin install-s7-plugin test-s7 test-ido test-shell
 
 s7-plugin:
 	$(MAKE) -C plugins/s7
@@ -750,6 +750,9 @@ test-s7: qe s7-plugin
 # ido style minibuffer completion (PTY tests, see notes/ido-mode.md)
 test-ido: qe
 	bash tests/ido/run.sh
+
+test-shell: qe
+	python3 -B tests/shell/test_pty.py
 
 # autotest target
 test:
@@ -779,7 +782,7 @@ help:
 	@echo "  libqe: build the embeddable static library (libqe.a)"
 	@echo "  s7-plugin: build the optional s7 plugin (requires plugin support to load)"
 	@echo "  install-s7-plugin: build and install the plugin into ~/.qe"
-	@echo "  test-ido, test-s7: run the terminal PTY test suites"
+	@echo "  test-ido, test-s7, test-shell: run the terminal PTY test suites"
 	@echo "  debug, qe_debug: build an unoptimized terminal editor with debug info"
 	@echo "Flags:"
 	@echo "  BUILD_ALL=1  rebuild some distribution files: ligatures kmaps charsets"

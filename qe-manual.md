@@ -177,7 +177,9 @@ Unless an argument different from one is provided, the command attempts
 to switch to an existing, active shell buffer. If the process has
 already terminated, it will restart the shell in the original directory.
 If no shell buffer exists, or argval is not equal to one, it starts a
-new shell in the default directory of the current window.
+new shell in the default directory of the current window. When the
+shell exits normally, its buffer closes and the previous buffer is
+restored when available.
 
 ### Current Working Directory Synchronization
 

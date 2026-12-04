@@ -5,6 +5,7 @@ import raylib_ffi, qe_ffi
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
+  DefaultFontSize = 15 # logical pixels for the default 12pt QEmacs style
 
 type
   FontSlot* = object
@@ -26,6 +27,7 @@ type
     renderW*, renderH*: cint
     dpiScale*: float32
     fontScale*: float32
+    fontSize: int
 
     clipX*, clipY*, clipW*, clipH*: cint
     clipActive*: bool
@@ -202,14 +204,25 @@ proc prepareCodepoints(r: var GuiRenderer, src: ptr uint32, count: cint): cint =
       r.scratchCodepoints[i] = cint('?')
   result = count
 
+proc updateFontScale*(r: var GuiRenderer): bool =
+  r.dpiScale = max(1.0f, getWindowScaleDPI().x)
+  let scale = float32(r.fontSize) / 12.0f * r.dpiScale
+  result = scale != r.fontScale
+  r.fontScale = scale
+
+proc zoomFont*(r: var GuiRenderer, qs: ptr QEmacsState, delta: int) =
+  r.fontSize = if delta == 0: DefaultFontSize else: clamp(r.fontSize + delta, 8, 36)
+  if r.updateFontScale():
+    r.endTextureModeIfActive()
+    qe_embed_invalidate_fonts(qs)
+    qe_embed_refresh(qs)
+
 # ---- QEDisplay C Callbacks ----
 
 proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
-  let dpi = getWindowScaleDPI()
-  r.dpiScale = if dpi.x >= 1.0f: dpi.x else: 1.0f
-  # Scale 12pt QEmacs default font to crisp ~15pt logical on Retina/non-Retina
-  r.fontScale = (15.0f / 12.0f) * r.dpiScale
+  r.fontSize = DefaultFontSize
+  discard r[].updateFontScale()
   r.codepoints = buildCodepointList()
   r[].findEditorFonts()
 

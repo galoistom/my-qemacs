@@ -2059,6 +2059,7 @@ void shell_colorize_line(QEColorizeContext *cp,
 #define SF_AUTO_MODE     0x08
 #define SF_BUFED_MODE    0x10
 #define SF_NO_DRAG       0x20
+#define SF_CLOSE_ON_EXIT 0x40
 #define SF_REUSE_BUFFER  0x1000
 #define SF_ERASE_BUFFER  0x2000
 EditBuffer *qe_new_shell_buffer(QEmacsState *qs, EditBuffer *b0, EditState *e,

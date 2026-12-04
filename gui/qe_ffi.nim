@@ -88,6 +88,7 @@ proc qe_embed_poll*(qs: ptr QEmacsState, maxDelayMs: cint): cint {.importc, qeIm
 proc qe_embed_should_exit*(qs: ptr QEmacsState): cint {.importc, qeImport.}
 proc qe_embed_resize*(qs: ptr QEmacsState, width, height: cint) {.importc, qeImport.}
 proc qe_embed_refresh*(qs: ptr QEmacsState) {.importc, qeImport.}
+proc qe_embed_invalidate_fonts*(qs: ptr QEmacsState) {.importc, qeImport.}
 proc qe_embed_send_char*(qs: ptr QEmacsState, codepoint: uint32, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_special_key*(qs: ptr QEmacsState, key: QEEmbedSpecialKey, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_mouse*(qs: ptr QEmacsState, evKind, x, y, button, mods: cint) {.importc, qeImport.}

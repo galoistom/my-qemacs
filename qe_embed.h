@@ -119,6 +119,8 @@ int qe_embed_poll(QEmacsState *qs, int max_delay_ms);
 int qe_embed_should_exit(QEmacsState *qs);
 void qe_embed_resize(QEmacsState *qs, int width, int height);
 void qe_embed_refresh(QEmacsState *qs);
+/* Call before resizing or refreshing when frontend font metrics change. */
+void qe_embed_invalidate_fonts(QEmacsState *qs);
 void qe_embed_send_char(QEmacsState *qs, uint32_t codepoint, int mods);
 void qe_embed_send_special_key(QEmacsState *qs, QEEmbedSpecialKey key, int mods);
 void qe_embed_send_mouse(QEmacsState *qs, int ev_kind, int x, int y, int button, int mods);

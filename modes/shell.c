@@ -1361,13 +1361,25 @@ static inline ShellState *shell_get_state(EditState *e, int status)
 /* would need a kill hook as well ? */
 static void shell_display_hook(EditState *e)
 {
-    ShellState *s;
+    ShellState *s = shell_get_state(e, 0);
 
+    if (!s)
+        return;
     if (e->interactive) {
-        if ((s = shell_get_state(e, 0)) != NULL)
-            e->offset = s->cur_offset;
+        e->offset = s->cur_offset;
         if (s->use_alternate_screen)
             e->offset_top = s->alternate_screen_top;
+    }
+    if (s->pid >= 0 && (s->shell_flags & SF_INTERACTIVE)
+    &&  !(e->screen->media & CSS_MEDIA_TTY)
+    &&  (s->cols != e->cols || s->rows != e->rows)) {
+        /* One PTY size per buffer: prefer its active window, otherwise
+           use its first visible window. Includes GUI font zoom. */
+        EditState *owner = e->qs->active_window;
+        if (!owner || owner->b != e->b)
+            owner = eb_find_window(e->b, NULL);
+        if (e == owner)
+            do_shell_refresh(e, SR_UPDATE_SIZE | SR_SILENT);
     }
 }
 
@@ -2348,8 +2360,8 @@ static void qe_term_emulate(ShellState *s, int c)
                 case 1048:  /* Save cursor as in DECSC. */
                 case 1049:  /* Save cursor as in DECSC and use Alternate
                        Screen Buffer, clearing it first. */
-                    if (s->shell_flags & SF_INTERACTIVE) {
-                        /* only grab keys in interactive qe_term buffers */
+                    if (s->pid >= 0 && (s->shell_flags & SF_INTERACTIVE)) {
+                        /* only grab keys in live interactive qe_term buffers */
                         s->grab_keys = 1;
                         qe_grab_keys(s->base.qs, shell_key, s);
                         /* Should also clear screen */
@@ -2436,7 +2448,8 @@ static void qe_term_emulate(ShellState *s, int c)
                 case 1049:  /* Use Normal Screen Buffer and restore cursor
                        as in DECRC. */
                     if (s->shell_flags & SF_INTERACTIVE) {
-                        qe_ungrab_keys(s->base.qs);
+                        if (s->base.qs->key_ctx.grab_key_opaque == s)
+                            qe_ungrab_keys(s->base.qs);
                         s->grab_keys = 0;
                     }
                     if (s->use_alternate_screen) {
@@ -2648,6 +2661,8 @@ static void shell_mode_free(EditBuffer *b, void *state)
     if (s == NULL)
         return;
 
+    if (b->qs->key_ctx.grab_key_opaque == s)
+        qe_ungrab_keys(b->qs);
     eb_free_callback(b, eb_offset_callback, &s->cur_offset);
     eb_free_callback(b, eb_offset_callback, &s->cur_prompt);
     eb_free_callback(b, eb_offset_callback, &s->alternate_screen_top);
@@ -2704,11 +2719,15 @@ static void shell_pid_cb(void *opaque, int status)
 
     /* remove shell input mode */
     s->grab_keys = 0;
-    qe_ungrab_keys(qs);
+    if (qs->key_ctx.grab_key_opaque == s)
+        qe_ungrab_keys(qs);
     for (e = qs->first_window; e != NULL; e = e->next_window) {
         if (e->b == b)
             e->interactive = 0;
     }
+    /* Do not wait for PTY EOF: a background job may still hold it open. */
+    if ((s->shell_flags & SF_CLOSE_ON_EXIT) && WIFEXITED(status))
+        shell_close(s);
 }
 
 static void shell_close(ShellState *s)
@@ -2718,6 +2737,21 @@ static void shell_close(ShellState *s)
     int status = s->exit_status;
     char buf[1024];
     EditState *e;
+
+    if ((s->shell_flags & SF_CLOSE_ON_EXIT) && status != -1 && WIFEXITED(status)) {
+        /* Return each window displaying the shell to its previous buffer
+           when possible. Killing the buffer also closes the PTY. */
+        for (e = qs->first_window; e != NULL; e = e->next_window) {
+            if (e->b == b) {
+                EditBuffer *previous = qe_check_buffer(qs, &e->last_buffer);
+                if (previous && previous != b)
+                    switch_to_buffer(e, previous);
+            }
+        }
+        qe_kill_buffer(qs, b);
+        qe_display(qs);
+        return;
+    }
 
     *buf = '\0';
     if (s->caption) {
@@ -2924,7 +2958,9 @@ static void do_shell(EditState *e, int argval)
        to switch to an existing, active shell buffer. If the process has
        already terminated, it will restart the shell in the original directory.
        If no shell buffer exists, or argval is not equal to one, it starts a
-       new shell in the default directory of the current window.
+       new shell in the default directory of the current window. When the
+       shell exits normally, its buffer closes and the previous buffer is
+       restored when available.
 
        ### Current Working Directory Synchronization
 
@@ -3018,7 +3054,7 @@ static void do_shell(EditState *e, int argval)
 
     /* create new shell buffer or restart shell in current buffer */
     b = qe_new_shell_buffer(e->qs, b, e, "*shell*", "Shell process",
-                            curpath, NULL, SF_COLOR | SF_INTERACTIVE);
+                            curpath, NULL, SF_COLOR | SF_INTERACTIVE | SF_CLOSE_ON_EXIT);
     if (!b)
         return;
 
@@ -3671,8 +3707,8 @@ static void do_shell_refresh(EditState *e, int flags)
             }
         }
 
-        if (s->pty_fd > 0 && (flags & SR_UPDATE_SIZE)) {
-            struct winsize ws;
+        if (s->pty_fd >= 0 && (flags & SR_UPDATE_SIZE)) {
+            struct winsize ws = { 0 };
             ioctl(s->pty_fd, TIOCGWINSZ, &ws);
             ws.ws_col = s->cols;
             ws.ws_row = s->rows;

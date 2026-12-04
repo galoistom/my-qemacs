@@ -46,10 +46,15 @@ proc main() =
     if isWindowResized():
       let rw = getRenderWidth()
       let rh = getRenderHeight()
-      let dpi = getWindowScaleDPI()
-      gRenderer.dpiScale = if dpi.x >= 1.0f: dpi.x else: 1.0f
+      let sizeChanged = rw != gRenderer.renderW or rh != gRenderer.renderH
       gRenderer.recreateRenderTexture(rw, rh)
-      qe_embed_resize(qs, rw, rh)
+      let fontsChanged = gRenderer.updateFontScale()
+      if fontsChanged:
+        qe_embed_invalidate_fonts(qs)
+      if sizeChanged:
+        qe_embed_resize(qs, rw, rh)
+      else:
+        qe_embed_refresh(qs)
 
     let focused = isWindowFocused()
     if focused != prevFocused:

@@ -81,9 +81,20 @@ configuration, `make help` shows the current settings and build targets.
   alongside it for italic text. Without a loadable font, `qegui` falls
   back to the built-in Raylib font.
 
+In `qegui`, use `M-[` to enlarge text, `M-]` to shrink it, or hold `Ctrl`
+while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command
+shortcut modifier plus `0` on macOS (left Option or right Command).
+On Linux both Alt keys send Emacs Meta (`M-`) and Super remains a desktop
+modifier. On macOS the existing left-side swap stays in place: left Command
+and right Option send Meta.
+
+`M-x shell` closes its buffer and returns to the previous buffer when the
+shell exits normally. Compilation and shell command output remain available.
+
 Run `make` to build all configured default targets, or `make install` to
 install them under the configured prefix (`/usr/local` by default). The
-terminal end-to-end tests are available via `make test-ido` and `make test-s7`.
+terminal end-to-end tests are available via `make test-ido`, `make test-s7`,
+and `make test-shell`.
 
 ## QEmacs Documentation
 
