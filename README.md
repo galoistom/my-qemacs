@@ -72,9 +72,14 @@ configuration, `make help` shows the current settings and build targets.
   The default build does not include s7. With plugin loading enabled, use
   `make install-s7-plugin` to build and install the optional plugin in `~/.qe`
   instead. See [the s7 guide](S7_SCHEME.md) for setup and examples.
-- **Experimental Raylib frontend:** with Nim and Raylib installed, run
-  `make qegui` after configuration. Its window-system dependencies come
-  from the installed Raylib build.
+- **Experimental Raylib frontend (macOS and Linux):** with Nim and Raylib
+  installed, run `make qegui` after configuration. On macOS it looks for
+  Cascadia in the Fonts directories before trying a system monospace font.
+  On Linux it uses `fc-match` (Fontconfig), when available, to find Cascadia
+  Mono or another monospace font. A `CascadiaMono.ttf` in the working
+  directory overrides system discovery; place `CascadiaMonoItalic.ttf`
+  alongside it for italic text. Without a loadable font, `qegui` falls
+  back to the built-in Raylib font.
 
 Run `make` to build all configured default targets, or `make install` to
 install them under the configured prefix (`/usr/local` by default). The

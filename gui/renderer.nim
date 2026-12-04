@@ -1,4 +1,6 @@
 import std/[os, math]
+when defined(linux):
+  import std/[osproc, strutils]
 import raylib_ffi, qe_ffi
 
 const
@@ -12,7 +14,6 @@ type
     descent*: cint
     lineHeight*: cint
     topPad*: cint
-    cellWidth*: cint
     pixelSize*: cint
     style*: cint
 
@@ -84,30 +85,51 @@ proc isSupportedCodepoint(cp: uint32): bool {.inline.} =
       return true
   return false
 
-proc findCascadiaFonts*(r: var GuiRenderer) =
-  let home = getEnv("HOME")
-  let regularCandidates = [
-    home / "Library/Fonts/CascadiaMono.ttf",
-    "/Library/Fonts/CascadiaMono.ttf",
-    "CascadiaMono.ttf",
-    home / "Library/Fonts/CascadiaCode.ttf",
-  ]
-  let italicCandidates = [
-    home / "Library/Fonts/CascadiaMonoItalic.ttf",
-    "/Library/Fonts/CascadiaMonoItalic.ttf",
-    "CascadiaMonoItalic.ttf",
-    home / "Library/Fonts/CascadiaCodeItalic.ttf",
-  ]
-  r.fontPathRegular = ""
-  r.fontPathItalic = ""
-  for p in regularCandidates:
-    if p.len > 0 and fileExists(p.cstring):
-      r.fontPathRegular = p
-      break
-  for p in italicCandidates:
-    if p.len > 0 and fileExists(p.cstring):
-      r.fontPathItalic = p
-      break
+proc firstExistingFont(paths: openArray[string]): string =
+  for path in paths:
+    if fileExists(path):
+      return path
+
+when defined(linux):
+  proc matchSystemFont(pattern: string): string =
+    try:
+      # Let Fontconfig rank matches; even some monospace fonts lack a
+      # spacing property. Skip formats Raylib cannot load directly.
+      let matches = execProcess("fc-match",
+        args = ["-s", "-f", "%{file}\n", pattern & ":scalable=true:spacing=100"],
+        options = {poUsePath})
+      for path in matches.splitLines():
+        if splitFile(path).ext.toLowerAscii() in [".ttf", ".otf"] and fileExists(path):
+          return path
+    except OSError:
+      discard  # fontconfig is optional; the built-in font still works
+
+proc findEditorFonts*(r: var GuiRenderer) =
+  r.fontPathRegular = firstExistingFont(["CascadiaMono.ttf", "CascadiaCode.ttf"])
+  r.fontPathItalic = firstExistingFont(["CascadiaMonoItalic.ttf", "CascadiaCodeItalic.ttf"])
+
+  when defined(macosx):
+    let home = getHomeDir()
+    if r.fontPathRegular.len == 0:
+      r.fontPathRegular = firstExistingFont([
+        home / "Library/Fonts/CascadiaMono.ttf",
+        "/Library/Fonts/CascadiaMono.ttf",
+        home / "Library/Fonts/CascadiaCode.ttf",
+        "/Library/Fonts/CascadiaCode.ttf",
+        "/System/Library/Fonts/Monaco.ttf",
+        "/System/Library/Fonts/Supplemental/Andale Mono.ttf",
+      ])
+    if r.fontPathItalic.len == 0 and splitFile(r.fontPathRegular).name in ["CascadiaMono", "CascadiaCode"]:
+      let regular = splitFile(r.fontPathRegular)
+      r.fontPathItalic = firstExistingFont([regular.dir / (regular.name & "Italic" & regular.ext)])
+  elif defined(linux):
+    if r.fontPathRegular.len == 0:
+      r.fontPathRegular = matchSystemFont("Cascadia Mono,monospace:style=Regular")
+    if r.fontPathItalic.len == 0 and r.fontPathRegular.len > 0:
+      let regular = splitFile(r.fontPathRegular)
+      if regular.dir.len > 0:
+        r.fontPathItalic = matchSystemFont("Cascadia Mono,monospace:slant=italic")
+
   if r.fontPathItalic.len == 0:
     r.fontPathItalic = r.fontPathRegular
 
@@ -189,7 +211,7 @@ proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   # Scale 12pt QEmacs default font to crisp ~15pt logical on Retina/non-Retina
   r.fontScale = (15.0f / 12.0f) * r.dpiScale
   r.codepoints = buildCodepointList()
-  r[].findCascadiaFonts()
+  r[].findEditorFonts()
 
   let rw = getRenderWidth()
   let rh = getRenderHeight()
@@ -240,6 +262,18 @@ proc cbFillRect(userData: pointer, x, y, w, h: cint, argb: uint32) {.cdecl.} =
   drawRectangle(x, y, w, h, argbToRlColor(argb))
   r.needsRedraw = true
 
+proc glyphAdvance(font: RlFont, cp: cint): cfloat =
+  let advance = getGlyphInfo(font, cp).advanceX
+  if advance != 0:
+    return cfloat(advance)
+  return getGlyphAtlasRec(font, cp).width
+
+proc textWidth(r: GuiRenderer, slot: ptr FontSlot, n: cint): cint =
+  var width = 0.0f
+  for i in 0 ..< int(n):
+    width += glyphAdvance(slot.rlFont, r.scratchCodepoints[i])
+  return cint(round(width * cfloat(slot.pixelSize) / cfloat(slot.rlFont.baseSize)))
+
 proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr cint): pointer {.cdecl.} =
   let r = cast[ptr GuiRenderer](userData)
   if (style and QE_EMBED_FONT_FALLBACK_MASK) != 0:
@@ -251,25 +285,23 @@ proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr
   let useItalic = (style and QE_EMBED_FONT_ITALIC) != 0
   let fontPath = if useItalic: r.fontPathItalic else: r.fontPathRegular
 
+  let defaultFont = getFontDefault()
   var rlFont: RlFont
-  var isFallback = false
-  if fontPath.len > 0:
-    rlFont = loadFontEx(fontPath.cstring, pxSize, addr r.codepoints[0], cint(r.codepoints.len))
-  if not isFontValid(rlFont):
-    rlFont = getFontDefault()
-    isFallback = true
-  else:
-    setTextureFilter(rlFont.texture, TEXTURE_FILTER_POINT)
-
-  var cellW: cint = 0
-  let gi = getGlyphInfo(rlFont, cint('M'))
-  if gi.advanceX > 0:
-    cellW = gi.advanceX
-  else:
-    let rec = getGlyphAtlasRec(rlFont, cint('M'))
-    cellW = cint(ceil(rec.width))
-  if cellW <= 0:
-    cellW = max(1.cint, pxSize div 2)
+  for path in [fontPath, r.fontPathRegular]:
+    if path.len == 0:
+      continue
+    rlFont = loadFontEx(path.cstring, pxSize, addr r.codepoints[0], cint(r.codepoints.len))
+    if isFontValid(rlFont) and rlFont.texture.id != 0 and rlFont.texture.id != defaultFont.texture.id:
+      break
+    if path == r.fontPathRegular:
+      break
+  let isFallback = not isFontValid(rlFont) or rlFont.texture.id == 0 or
+                   rlFont.texture.id == defaultFont.texture.id
+  if isFallback:
+    rlFont = defaultFont
+  if not isFontValid(rlFont) or rlFont.baseSize <= 0 or rlFont.texture.id == 0:
+    return nil
+  setTextureFilter(rlFont.texture, TEXTURE_FILTER_POINT)
 
   # Add slight vertical breathing room (1.20x) centered around the glyph box
   let lineH = max(pxSize, cint(round(float32(pxSize) * 1.20f)))
@@ -284,7 +316,6 @@ proc cbOpenFont(userData: pointer, style, size: cint, outAscent, outDescent: ptr
   slot.descent = descent
   slot.lineHeight = lineH
   slot.topPad = topPad
-  slot.cellWidth = cellW
   slot.pixelSize = pxSize
   slot.style = style
 
@@ -314,19 +345,7 @@ proc cbTextMetrics(userData: pointer, fontHandle: pointer,
   outAscent[] = slot.ascent
   outDescent[] = slot.descent
   let n = r[].prepareCodepoints(codepoints, len)
-  var totalW: cint = 0
-  for i in 0 ..< int(n):
-    let cp = r.scratchCodepoints[i]
-    let gi = getGlyphInfo(slot.rlFont, cp)
-    if gi.advanceX > 0:
-      totalW += gi.advanceX
-    else:
-      let rec = getGlyphAtlasRec(slot.rlFont, cp)
-      if rec.width > 0:
-        totalW += cint(ceil(rec.width))
-      else:
-        totalW += slot.cellWidth
-  outWidth[] = totalW
+  outWidth[] = r[].textWidth(slot, n)
 
 proc cbDrawText(userData: pointer, fontHandle: pointer,
                 style, ascent, descent: cint,
@@ -341,7 +360,7 @@ proc cbDrawText(userData: pointer, fontHandle: pointer,
   let n = r[].prepareCodepoints(codepoints, len)
   let col = argbToRlColor(argb)
   let topY = yBaseline - slot.ascent + slot.topPad
-  let fSize = cfloat(slot.rlFont.baseSize)
+  let fSize = cfloat(slot.pixelSize)
 
   drawTextCodepoints(slot.rlFont, addr r.scratchCodepoints[0], n,
                      RlVector2(x: cfloat(x), y: cfloat(topY)),
@@ -351,10 +370,7 @@ proc cbDrawText(userData: pointer, fontHandle: pointer,
   let decoMask = QE_EMBED_FONT_UNDERLINE or QE_EMBED_FONT_OVERLINE or
                  QE_EMBED_FONT_LINE_THROUGH or QE_EMBED_FONT_BOX
   if (style and decoMask) != 0:
-    var w: cint = 0
-    for i in 0 ..< int(n):
-      let gi = getGlyphInfo(slot.rlFont, r.scratchCodepoints[i])
-      w += (if gi.advanceX > 0: gi.advanceX else: slot.cellWidth)
+    let w = r[].textWidth(slot, n)
     let thickness = max(1.cint, cint(round(r.dpiScale)))
     let y0 = yBaseline - slot.ascent
     let y1 = yBaseline + slot.descent
