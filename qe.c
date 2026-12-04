@@ -42,6 +42,11 @@ typedef struct HistoryEntry {
 } HistoryEntry;
 
 enum { PB_DEFAULT = 0, PB_RIGHT = 1, PB_NO_TEXT = 4 };
+
+/* ido-style incremental completion (see qe_register_completion users) */
+#define IDO_MAX_CANDIDATES       200   /* entries displayed in the popup */
+#define IDO_MAX_FILE_CANDIDATES  4000  /* files enumerated for a flex match */
+
 static void print_at_byte(QEditScreen *screen,
                           int x, int y, int width, int height,
                           const char *str, QETermStyle style1,
@@ -281,6 +286,7 @@ void mode_complete(CompleteState *cp, CompleteFunc enumerate) {
 static CompletionDef mode_completion = {
     .name = "mode",
     .enumerate = mode_complete,
+    .flags = CF_IDO,
 };
 
 /* commands handling */
@@ -358,6 +364,7 @@ static CompletionDef command_completion = {
     .enumerate = command_complete,
     .print_entry = command_print_entry,
     .get_entry = command_get_entry,
+    .flags = CF_IDO,
 };
 
 /* key binding handling */
@@ -7915,6 +7922,22 @@ static const char *file_completion_ignore_extensions = {
     "|"
 };
 
+/* case insensitive subsequence match: all characters of `needle` must
+   appear in `str` in order. */
+static int ido_flex_match(const char *needle, const char *str) {
+    char32_t c;
+
+    for (; *needle != '\0'; needle++) {
+        c = qe_tolower((unsigned char)*needle);
+        while (*str && qe_tolower((unsigned char)*str) != c)
+            str++;
+        if (*str == '\0')
+            return 0;
+        str++;
+    }
+    return 1;
+}
+
 void file_complete(CompleteState *cp, CompleteFunc enumerate)
 {
     char path[MAX_FILENAME_SIZE];
@@ -7922,7 +7945,7 @@ void file_complete(CompleteState *cp, CompleteFunc enumerate)
     char filename[MAX_FILENAME_SIZE];
     char *current;
     FindFileState *ffst;
-    const char *base;
+    const char *base, *pattern;
     int len;
 
     current = cp->current;
@@ -7932,23 +7955,42 @@ void file_complete(CompleteState *cp, CompleteFunc enumerate)
     }
 
     splitpath(path, sizeof(path), file, sizeof(file), current);
-    pstrcat(file, sizeof(file), "*");
+    if (cp->flex) {
+        /* flex matching: every typed character must appear in the file
+           name in order.  Enumerate the directory with a plain '*' glob
+           and test the subsequence below: this avoids the exponential
+           backtracking of qe_shell_match(), keeps the matching case
+           insensitive and does not read the typed characters as glob
+           metacharacters.  Do not recurse in subdirectories: this is
+           much too expensive. */
+        pattern = "*";
+    } else {
+        pstrcat(file, sizeof(file), "*");
+        pattern = file;
+    }
 
     if (cp->completion->flags & CF_RESOURCE) {
         QEmacsState *qs = cp->s->qs;
-        ffst = find_file_open(qs->res_path, file, FF_PATH | FF_NOXXDIR);
+        ffst = find_file_open(qs->res_path, pattern, FF_PATH | FF_NOXXDIR);
     } else {
         int flags = FF_NOXXDIR;
         if (cp->completion->flags & CF_DIRNAME)
             flags |= FF_ONLYDIR;
-        if (cp->fuzzy)
+        if (cp->fuzzy && !cp->flex)
             flags |= 1;  // recursion level
-        ffst = find_file_open(*path ? path : ".", file, flags);
+        ffst = find_file_open(*path ? path : ".", pattern, flags);
     }
     while (find_file_next(ffst, filename, sizeof(filename)) == 0) {
         struct stat sb;
 
+        /* bound the enumeration budget of the flex path only: the
+           longest common prefix of the TAB paths must be computed on
+           the full match set */
+        if (cp->flex && cp->cs.nb_items >= IDO_MAX_FILE_CANDIDATES)
+            break;
         base = get_basename(filename);
+        if (cp->flex && !ido_flex_match(file, base))
+            continue;
         /* ignore known backup files (hardcoded test for *~) */
         len = strlen(base);
         if (!len || base[len - 1] == '~')
@@ -7981,7 +8023,7 @@ static CompletionDef file_completion = {
 #ifndef CONFIG_TINY
     .print_entry = file_print_entry,
 #endif
-    .flags = CF_FILENAME | CF_SAVE_LIST,
+    .flags = CF_FILENAME | CF_SAVE_LIST | CF_IDO,
 };
 
 #ifndef CONFIG_TINY
@@ -7989,7 +8031,7 @@ static CompletionDef dir_completion = {
     .name = "dir",
     .enumerate = file_complete,
     .print_entry = file_print_entry,
-    .flags = CF_DIRNAME | CF_NO_FUZZY | CF_SAVE_LIST,
+    .flags = CF_DIRNAME | CF_NO_FUZZY | CF_SAVE_LIST | CF_IDO,
 };
 
 static CompletionDef resource_completion = {
@@ -8016,7 +8058,7 @@ static CompletionDef buffer_completion = {
 #ifndef CONFIG_TINY
     .print_entry = buffer_print_entry,
 #endif
-    .flags = CF_SAVE_LIST,
+    .flags = CF_SAVE_LIST | CF_IDO,
 };
 
 static int default_completion_window_print_entry(CompleteState *cp, EditState *s, const char *name) {
@@ -8095,9 +8137,38 @@ static void complete_start(CompleteState *cp, EditState *s, int start, int end,
                                      cp->current, sizeof(cp->current), 0);
 }
 
+/* ido-style matching ranks:
+   0: case insensitive prefix match
+   1: flex (subsequence) match, only if `cp->flex` is set
+   -1: no match
+ */
+static int ido_match_rank(CompleteState *cp, const char *str) {
+    int i;
+
+    for (i = 0; cp->current[i] != '\0'; i++) {
+        if (qe_tolower((unsigned char)str[i]) != qe_tolower((unsigned char)cp->current[i]))
+            break;
+    }
+    if (cp->current[i] == '\0')
+        return 0;
+    if (!cp->flex || !ido_flex_match(cp->current, str))
+        return -1;
+    return 1;
+}
+
 static void complete_test(CompleteState *cp, const char *str, int mode) {
     int fuzzy = 0;
 
+    if (cp->ido && cp->completion && (cp->completion->flags & CF_IDO)
+    &&  mode != CT_SET) {
+        /* ido sources bypass the legacy matching paths, the rank is used
+           as the sort group so that prefix matches come first */
+        fuzzy = ido_match_rank(cp, str);
+        if (fuzzy < 0)
+            return;
+        add_string(&cp->cs, str, fuzzy);
+        return;
+    }
     switch (mode) {
     case CT_GLOB:
         if (!strmatch_pat(str, cp->current, 1))
@@ -8145,6 +8216,12 @@ typedef struct MinibufState {
     int completion_start;
     int completion_end;
     int completion_count;
+    int completion_shown;   /* number of entries actually listed */
+    int ido_selected;       /* a popup entry was explicitly selected */
+    int ido_previewing;     /* the minibuffer shows a selected entry */
+    int ido_filtering;      /* guard against recursive filtering */
+    char *ido_saved;        /* user input saved before previewing */
+    int ido_saved_len;
     CompletionDef *completion;
     StringArray completion_list;
 
@@ -8157,6 +8234,14 @@ static ModeDef minibuffer_mode;
 
 static inline MinibufState *minibuffer_get_state(EditState *e, int status) {
     return qe_get_buffer_mode_data(e->b, &minibuffer_mode, status ? e : NULL);
+}
+
+/* return true if the ido style incremental completion is active for the
+   current minibuffer session.  All the ido behaviour is gated on this
+   predicate so that `ido-mode = 0` restores the legacy behaviour. */
+static int ido_active(EditState *s, MinibufState *mb) {
+    return s->qs->ido_mode && mb && mb->completion
+        && (mb->completion->flags & CF_IDO) && mb->completion->enumerate;
 }
 
 static int match_strings(const char *s1, const char *s2, int len) {
@@ -8181,29 +8266,188 @@ static int match_strings(const char *s1, const char *s2, int len) {
     return len;
 }
 
+/* ido style incremental completion helpers */
+
+/* Offsets of the lines currently displayed in the completion popup, filled
+   while the popup is written so that entries can be located without
+   scanning the buffer.  There is at most one popup at a time. */
+static int ido_line_offsets[IDO_MAX_CANDIDATES];
+
+/* Save the user input that follows the completion start offset, so that
+   it can be restored when the inline preview is dismissed.  Return 0 on
+   allocation failure, in which case no preview must be started. */
+static int minibuffer_save_input(EditState *s) {
+    MinibufState *mb = minibuffer_get_state(s, 0);
+    int len;
+
+    if (!mb)
+        return 0;
+    if (mb->ido_previewing)
+        return 1;  /* already saved */
+    len = s->b->total_size - mb->completion_start;
+    if (len < 0)
+        len = 0;
+    qe_free(&mb->ido_saved);
+    mb->ido_saved = qe_malloc_array(char, len + 1);
+    if (!mb->ido_saved) {
+        mb->ido_saved_len = 0;
+        return 0;
+    }
+    if (len > 0)
+        eb_read(s->b, mb->completion_start, mb->ido_saved, len);
+    mb->ido_saved[len] = '\0';
+    mb->ido_saved_len = len;
+    return 1;
+}
+
+/* Replace the inline preview by the input saved by minibuffer_save_input().
+   This is a no-op if no preview is currently displayed. */
+static void minibuffer_restore_input(EditState *s) {
+    MinibufState *mb = minibuffer_get_state(s, 0);
+    int start, len;
+
+    if (!mb || !mb->ido_previewing)
+        return;
+    start = mb->completion_start;
+    len = s->b->total_size - start;
+    if (len < 0) {
+        start = s->b->total_size;
+        len = 0;
+    }
+    eb_replace(s->b, start, len, mb->ido_saved ? mb->ido_saved : "",
+               mb->ido_saved_len);
+    s->offset = start + mb->ido_saved_len;
+    mb->completion_end = s->offset;
+    mb->ido_previewing = 0;
+    mb->ido_selected = 0;
+}
+
+/* Return the buffer offset of the popup line holding entry `index`. */
+static int ido_popup_line_offset(EditState *cw, int index) {
+    if (index >= 0 && index < countof(ido_line_offsets))
+        return ido_line_offsets[index];
+    return eb_goto_pos(cw->b, index, 0);
+}
+
+/* Return the completion string of popup entry `index`, using the saved
+   list when available, or the popup buffer contents through get_entry(). */
+static int minibuffer_get_entry(MinibufState *mb, EditState *cw, int index,
+                                char *buf, int size) {
+    if (!mb || !cw || index < 0 || index >= mb->completion_shown)
+        return 0;
+    if (index < mb->completion_list.nb_items && mb->completion_list.items[index]) {
+        pstrcpy(buf, size, mb->completion_list.items[index]->str);
+        return strlen(buf);
+    }
+    if (!mb->completion || !mb->completion->get_entry)
+        return 0;
+    return mb->completion->get_entry(cw, buf, size,
+                                     ido_popup_line_offset(cw, index) + 1);
+}
+
+/* Move the popup selection by `n` entries, optionally wrapping at the
+   ends, then preview the selected entry in the minibuffer. */
+static void minibuffer_select(EditState *s, int n, int wrap) {
+    MinibufState *mb = minibuffer_get_state(s, 0);
+    EditState *cw;
+    int index, start, end, len;
+    char buf[4096];
+
+    if (!mb)
+        return;
+    cw = qe_check_window(s->qs, &mb->completion_popup_window);
+    if (!cw)
+        return;
+    if (mb->completion_shown <= 0)
+        return;
+    index = list_get_pos(cw) + n;
+    if (index < 0)
+        index = wrap ? mb->completion_shown - 1 : 0;
+    else if (index >= mb->completion_shown)
+        index = wrap ? 0 : mb->completion_shown - 1;
+    len = minibuffer_get_entry(mb, cw, index, buf, sizeof(buf));
+    if (len <= 0)
+        return;
+    if (!minibuffer_save_input(s))
+        return;
+    /* move the popup highlight and keep the selected entry visible */
+    cw->offset = ido_popup_line_offset(cw, index);
+    cw->force_highlight = 1;
+    if (cw->offset < cw->offset_top
+    ||  (cw->offset_bottom >= 0 && cw->offset >= cw->offset_bottom)) {
+        do_center_cursor(cw, 1);
+    }
+    /* inline preview of the selected entry: replace the typed text and
+       the tail after point, which is part of the saved input */
+    start = mb->completion_start;
+    end = mb->ido_previewing ? mb->completion_end : s->offset;
+    if (end < start)
+        end = start;
+    eb_replace(s->b, start, end - start, buf, len);
+    s->offset = start + len;
+    mb->completion_end = s->offset;
+    mb->ido_selected = 1;
+    mb->ido_previewing = 1;
+    do_refresh(cw);
+    do_refresh(s);
+}
+
+/* create the completion popup window for the current match list */
+static void minibuffer_open_popup(EditState *s, MinibufState *mb) {
+    QEmacsState *qs = s->qs;
+    EditState *e;
+    EditBuffer *b;
+    int w, h, h1, w1;
+    char buf[128];
+
+    b = qe_new_buffer(qs, "*completion*",
+                      BF_SYSTEM | BF_UTF8 | BF_TRANSIENT | BF_STYLE_COMP);
+    if (!b)
+        return;
+    b->default_mode = &list_mode;
+    w1 = qs->screen->width;
+    h1 = qs->screen->height - qs->status_height;
+    w = (w1 * 3) / 4;
+    h = (h1 * 3) / 4;
+    e = qe_new_window(b, (w1 - w) / 2, (h1 - h) / 2, w, h, WF_POPUP);
+    if (!e)
+        return;
+    snprintf(buf, sizeof buf, "Select a %s:", mb->completion->name);
+    e->caption = qe_strdup(buf);
+    e->target_window = s;
+    mb->completion_popup_window = e;
+    do_refresh(e);
+}
+
 void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
     QEmacsState *qs = s->qs;
-    int count, i, match_len, start, end;
+    int count, i, match_len, start, end, shown, ido;
     CompleteState cs;
     StringItem **outputs;
     EditState *e;
     EditBuffer *b;
-    int w, h, h1, w1;
     MinibufState *mb;
     const char *p;
 
     if ((mb = minibuffer_get_state(s, 1)) == NULL)
         return;
 
+    ido = ido_active(s, mb);
+    if (type == COMPLETION_IDO_POPUP && !ido)
+        return;
     if (!mb->completion || !mb->completion->enumerate) {
         if (type != COMPLETION_OTHER)
             do_char(s, key, argval);
         return;
     }
-    /* Remove highlighted selection. */
-    // XXX: Should complete based on point position,
-    //      not necessarily full minibuffer contents
-    do_delete_selection(s);
+    /* ido sources filter incrementally, possibly after a preview */
+    if (ido)
+        minibuffer_restore_input(s);
+
+    /* A manual popup request only displays matches; leave the input and
+       its highlighted selection alone. */
+    if (type != COMPLETION_IDO_POPUP)
+        do_delete_selection(s);
 
     /* XXX: if completion_popup_window already displayed, should page
      * through the window, if at end, should remove focus from
@@ -8220,6 +8464,8 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
 
     /* check completion window */
     qe_check_window(s->qs, &mb->completion_popup_window);
+    if (!mb->completion_popup_window)
+        mb->completion_shown = 0;
     if (mb->completion_popup_window && mb->completion_stage > 1) {
         /* toggle completion popup on TAB */
         mb->completion_stage = 0;
@@ -8246,6 +8492,13 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
     cs.completion = mb->completion;
     if (!(mb->completion->flags & CF_NO_FUZZY))
         cs.fuzzy = mb->completion_stage;
+    if (ido) {
+        cs.ido = 1;
+        /* The manual ido popup uses the same matches as typing. TAB
+           keeps its own prefix matching and recursion semantics. */
+        if (type == COMPLETION_OTHER || type == COMPLETION_IDO_POPUP)
+            cs.flex = qs->ido_flex;
+    }
     (*mb->completion->enumerate)(&cs, complete_test);
     sort_strings(&cs.cs, mb->completion->sort_func);
     remove_duplicate_strings(&cs.cs);
@@ -8272,6 +8525,39 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
         if (p)
             match_len = p - outputs[0]->str;
     }
+    if (ido && (type == COMPLETION_OTHER || type == COMPLETION_IDO_POPUP)) {
+        /* Typing previews a unique match; an explicit popup request lists
+           even a sole match without changing the user's input. */
+        if (count == 1 && type == COMPLETION_OTHER) {
+            int len = strlen(outputs[0]->str);
+            /* strip extra data */
+            p = memchr(outputs[0]->str, '\t', len);
+            if (p)
+                len = p - outputs[0]->str;
+            /* remember the typed input: the completion is displayed but is
+               replaced by the typed text again as soon as the input is
+               modified, so that typing can go on past a unique match.
+               On allocation failure the input is left untouched. */
+            if (minibuffer_save_input(s)) {
+                eb_replace(s->b, cs.start, cs.end - cs.start,
+                           outputs[0]->str, len);
+                s->offset = cs.start + len;
+                mb->completion_end = s->offset;
+                mb->ido_selected = 0;
+                mb->ido_previewing = 1;
+                edit_close(&mb->completion_popup_window);
+                do_refresh(s);
+            }
+        } else
+        if (count > 0) {
+            if (!mb->completion_popup_window)
+                minibuffer_open_popup(s, mb);
+        } else {
+            /* no match: close the popup and keep the user input */
+            edit_close(&mb->completion_popup_window);
+            do_refresh(s);
+        }
+    } else
     if (match_len > cs.len) {
         /* add the possible chars */
         // XXX: potential UTF-8 issue?
@@ -8289,27 +8575,8 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
         if (count > 1) {
             /* if more than one match, then display them in a new popup
                buffer */
-            if (!mb->completion_popup_window) {
-                char buf[60];
-
-                b = qe_new_buffer(qs, "*completion*",
-                                  BF_SYSTEM | BF_UTF8 | BF_TRANSIENT | BF_STYLE_COMP);
-                if (!b)
-                    return;
-                b->default_mode = &list_mode;
-                w1 = qs->screen->width;
-                h1 = qs->screen->height - qs->status_height;
-                w = (w1 * 3) / 4;
-                h = (h1 * 3) / 4;
-                e = qe_new_window(b, (w1 - w) / 2, (h1 - h) / 2, w, h, WF_POPUP);
-                if (!e)
-                    return;
-                snprintf(buf, sizeof buf, "Select a %s:", mb->completion->name);
-                e->caption = qe_strdup(buf);
-                e->target_window = s;
-                mb->completion_popup_window = e;
-                do_refresh(e);
-            }
+            if (!mb->completion_popup_window)
+                minibuffer_open_popup(s, mb);
         } else
         if (count == 0 || type != COMPLETION_OTHER) {
             /* close the popup when minibuf contents matches nothing */
@@ -8324,7 +8591,12 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
         b->flags &= ~BF_READONLY;
         eb_delete(b, 0, b->total_size);
         b->tab_width = 4;
-        for (i = 0; i < count; i++) {
+        /* ido sources only display the first IDO_MAX_CANDIDATES matches,
+           the other sources keep listing every match */
+        shown = ido ? min_int(count, countof(ido_line_offsets)) : count;
+        for (i = 0; i < shown; i++) {
+            if (i < countof(ido_line_offsets))
+                ido_line_offsets[i] = b->total_size;
             eb_putc(b, ' ');    /* XXX: should use window margins */
             mb->completion->print_entry(&cs, e, outputs[i]->str);
             eb_putc(b, '\n');
@@ -8333,8 +8605,23 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
         e->mouse_force_highlight = 1;
         e->force_highlight = 1;
         e->offset = 0;
+        mb->completion_shown = shown;
+        if (ido) {
+            /* show the number of matches in the popup caption */
+            char buf[128];
+            snprintf(buf, sizeof buf, "Select a %s: (%d of %d)",
+                     mb->completion->name, shown, count);
+            qe_free(&e->caption);
+            e->caption = qe_strdup(buf);
+            e->borders_invalid = 1;
+        }
         free_strings(&mb->completion_list);
         if (mb->completion->flags & CF_SAVE_LIST) {
+            /* only keep the displayed entries so that list_get_pos() stays
+               in sync with the saved list */
+            for (i = shown; i < cs.cs.nb_items; i++)
+                qe_free(&cs.cs.items[i]);
+            cs.cs.nb_items = shown;
             mb->completion_list = cs.cs;
             memset(&cs.cs, 0, sizeof(cs.cs));
         }
@@ -8342,10 +8629,15 @@ void do_minibuffer_complete(EditState *s, int type, int key, int argval) {
     complete_end(&cs);
 }
 
+static void minibuffer_ido_filter(EditState *s, int key, int argval);
+
 static void do_minibuffer_electric_key(EditState *s, int key, int argval) {
     char32_t c;
     int offset, stop;
     MinibufState *mb = minibuffer_get_state(s, 0);
+
+    /* drop any inline preview before the input is modified */
+    minibuffer_restore_input(s);
 
     /* erase beginning of line if typing / or ~ in certain places */
     if (mb && mb->completion && (mb->completion->flags & CF_FILENAME)
@@ -8363,13 +8655,19 @@ static void do_minibuffer_electric_key(EditState *s, int key, int argval) {
         }
     }
     do_char(s, key, argval);
+    /* the input changed: keep the popup in sync with it */
+    minibuffer_ido_filter(s, key, argval);
 }
 
 static void do_minibuffer_electric_yank(EditState *s) {
     MinibufState *mb = minibuffer_get_state(s, 0);
-    int stop = s->b->total_size;
+    int stop;
     int offset;
     char32_t c;
+
+    /* drop any inline preview before the input is modified */
+    minibuffer_restore_input(s);
+    stop = s->b->total_size;
 
     do_yank(s);
 
@@ -8389,12 +8687,17 @@ static void do_minibuffer_electric_yank(EditState *s) {
         }
     }
     s->qs->this_cmd_func = (CmdFunc)do_yank;
+    /* the input changed: keep the popup in sync with it */
+    minibuffer_ido_filter(s, 0, 0);
 }
 
 /* space does completion only if a completion method is defined */
 void do_minibuffer_complete_space(EditState *s, int key, int argval) {
     QEmacsState *qs = s->qs;
     MinibufState *mb = minibuffer_get_state(s, 0);
+
+    /* drop any inline preview before the input is modified */
+    minibuffer_restore_input(s);
 
     if (!mb || !mb->completion || !mb->completion->enumerate
     ||  (mb->completion->flags & CF_SPACE_OK)) {
@@ -8411,17 +8714,67 @@ void do_minibuffer_complete_space(EditState *s, int key, int argval) {
     }
 }
 
+/* Run the ido filter after the minibuffer input was modified.  Nothing is
+   done for the other completion sources nor when ido-mode is off. */
+static void minibuffer_ido_filter(EditState *s, int key, int argval)
+{
+    MinibufState *mb = minibuffer_get_state(s, 0);
+
+    if (!mb || mb->ido_filtering)
+        return;
+    if (!ido_active(s, mb))
+        return;
+    if (s->offset > mb->completion_start) {
+        /* ido style automatic filtering of the completion list */
+        mb->ido_filtering = 1;
+        do_minibuffer_complete(s, COMPLETION_OTHER, key, argval);
+        mb->ido_filtering = 0;
+        return;
+    }
+    /* empty input: drop the popup that matched the deleted characters */
+    if (qe_check_window(s->qs, &mb->completion_popup_window)) {
+        edit_close(&mb->completion_popup_window);
+        mb->completion_shown = 0;
+        do_refresh(s);
+    }
+}
+
 static void do_minibuffer_char(EditState *s, int key, int argval)
 {
     MinibufState *mb = minibuffer_get_state(s, 0);
 
+    /* drop any inline preview before the input is modified */
+    minibuffer_restore_input(s);
     do_char(s, key, argval);
+    if (!mb)
+        return;
+    if (ido_active(s, mb)) {
+        minibuffer_ido_filter(s, key, argval);
+        return;
+    }
     // XXX: this should be triggered by any minibuffer modification
-    if (mb && qe_check_window(s->qs, &mb->completion_popup_window)) {
+    if (qe_check_window(s->qs, &mb->completion_popup_window)) {
         /* automatic filtering of completion list */
         // XXX: should prevent auto-completion
         do_minibuffer_complete(s, COMPLETION_OTHER, key, argval);
     }
+}
+
+/* delete commands must drop the inline preview first, then run the
+   legacy deletion with the prefix argument and re-filter the completion
+   list so that it matches the remaining input */
+static void do_minibuffer_backward_delete_char(EditState *s, int key, int argval)
+{
+    minibuffer_restore_input(s);
+    do_backspace(s, argval);
+    minibuffer_ido_filter(s, key, argval);
+}
+
+static void do_minibuffer_delete_char(EditState *s, int key, int argval)
+{
+    minibuffer_restore_input(s);
+    do_delete_char(s, argval);
+    minibuffer_ido_filter(s, key, argval);
 }
 
 /* scroll in completion popup */
@@ -8457,6 +8810,14 @@ static void do_minibuffer_scroll_up_down(EditState *s, int dir)
     }
 }
 
+static void do_minibuffer_show_ido_popup(EditState *s)
+{
+    MinibufState *mb = minibuffer_get_state(s, 0);
+
+    if (ido_active(s, mb) && !qe_check_window(s->qs, &mb->completion_popup_window))
+        do_minibuffer_complete(s, COMPLETION_IDO_POPUP, 0, 0);
+}
+
 void do_minibuffer_isearch(EditState *s, int dir)
 {
     MinibufState *mb = minibuffer_get_state(s, 0);
@@ -8464,6 +8825,15 @@ void do_minibuffer_isearch(EditState *s, int dir)
 
     if (!mb)
         return;
+
+    if (ido_active(s, mb)) {
+        do_minibuffer_show_ido_popup(s);
+        minibuffer_select(s, dir, 1);
+        return;
+    }
+
+    /* drop any inline preview before searching the list */
+    minibuffer_restore_input(s);
 
     e = qe_check_window(s->qs, &mb->completion_popup_window);
     if (!e && mb->completion && mb->completion->enumerate) {
@@ -8534,6 +8904,12 @@ void do_minibuffer_history(EditState *s, int n)
 
     /* if completion visible, move in it */
     if (qe_check_window(s->qs, &mb->completion_popup_window)) {
+        if (ido_active(s, mb) && (n == 1 || n == -1)) {
+            /* ido style: select the previous/next candidate and preview it
+               in the minibuffer */
+            minibuffer_select(s, n, 0);
+            return;
+        }
         mb->completion_popup_window->force_highlight = 1;
         do_up_down(mb->completion_popup_window, n);
         return;
@@ -8543,6 +8919,8 @@ void do_minibuffer_history(EditState *s, int n)
     if (!hist)
         return;
 
+    /* go back to the typed input before replacing it by a history entry */
+    minibuffer_restore_input(s);
     index = mb->history_index + n;
     if (index < 0 || index >= hist->nb_items)
         return;
@@ -8571,6 +8949,8 @@ static void do_minibuffer_get_binary(EditState *s)
                 &offset, sizeof(offset));
         s->b->offset = s->offset;
         eb_printf(s->b, "%lu", offset);
+        /* the input changed: keep the popup in sync with it */
+        minibuffer_ido_filter(s, 0, 0);
     }
 }
 
@@ -8582,6 +8962,7 @@ void do_minibuffer_exit(EditState *s, int do_abort)
     StringArray *hist;
     EditState *cw;
     EditState *target;
+    int ido;
     void (*cb)(void *opaque, char *buf, CompletionDef *completion);
     void *opaque;
 
@@ -8589,14 +8970,19 @@ void do_minibuffer_exit(EditState *s, int do_abort)
         return;
 
     cw = qe_check_window(s->qs, &mb->completion_popup_window);
+    ido = ido_active(s, mb);
 
     if (!do_abort) {
         /* if completion is activated, then select current file only if
            the selection is highlighted */
-        if (cw && cw->force_highlight) {
+        if (cw && cw->force_highlight
+        &&  (!ido || mb->ido_selected || list_get_pos(cw) > 0)) {
             int index = list_get_pos(cw);
             int len;
-            if (index < mb->completion_list.nb_items) {
+            /* only commit entries that are actually displayed */
+            if (mb->completion_shown > 0 && index >= mb->completion_shown)
+                index = mb->completion_shown - 1;
+            if (index >= 0 && index < mb->completion_list.nb_items) {
                 pstrcpy(buf, sizeof(buf), mb->completion_list.items[index]->str);
                 len = strlen(buf);
             } else {
@@ -8608,6 +8994,11 @@ void do_minibuffer_exit(EditState *s, int do_abort)
             }
             if (mb->completion->flags & CF_NO_AUTO_SUBMIT) {
                 edit_close(&mb->completion_popup_window);
+                free_strings(&mb->completion_list);
+                mb->completion_shown = 0;
+                qe_free(&mb->ido_saved);
+                mb->ido_saved_len = 0;
+                mb->ido_previewing = 0;
                 do_refresh(s);
                 return;
             }
@@ -8640,6 +9031,11 @@ void do_minibuffer_exit(EditState *s, int do_abort)
     target = s->target_window;
     mb->cb = NULL;
     mb->opaque = NULL;
+
+    /* release the input saved for inline previews */
+    qe_free(&mb->ido_saved);
+    mb->ido_saved_len = 0;
+    mb->ido_previewing = 0;
 
     if (completion && completion->end_edit) {
         if (do_abort)
@@ -8704,6 +9100,15 @@ void minibuffer_edit(EditState *e, const char *input, const char *prompt,
     if (mb) {
         mb->completion_popup_window = NULL;
         mb->completion = NULL;
+        mb->completion_start = 0;
+        mb->completion_end = 0;
+        mb->completion_count = 0;
+        mb->completion_shown = 0;
+        mb->ido_selected = 0;
+        mb->ido_previewing = 0;
+        mb->ido_filtering = 0;
+        mb->ido_saved = NULL;
+        mb->ido_saved_len = 0;
         if (completion_name) {
             if (*completion_name == '.') {
                 mb->completion_flags = 1;
@@ -8746,6 +9151,10 @@ static void minibuffer_mode_free(EditBuffer *b, void *state)
     if (qe_check_window(b->qs, &mb->completion_popup_window))
         edit_close(&mb->completion_popup_window);
 
+    free_strings(&mb->completion_list);
+    qe_free(&mb->ido_saved);
+    mb->ido_saved_len = 0;
+
     cb = mb->cb;
     opaque = mb->opaque;
     mb->cb = NULL;
@@ -8762,6 +9171,14 @@ static const CmdDef minibuffer_commands[] = {
           "Insert a character into the minibuffer",
           do_minibuffer_char, ESii,
           "*" "k" "p")
+    CMD2( "minibuffer-backward-delete-char", "DEL",
+          "Delete the character before point in the minibuffer",
+          do_minibuffer_backward_delete_char, ESii,
+          "*" "k" "P")
+    CMD2( "minibuffer-delete-char", "C-d, delete",
+          "Delete the character at point in the minibuffer",
+          do_minibuffer_delete_char, ESii,
+          "*" "k" "P")
     CMD1( "minibuffer-exit", "RET, LF",
           "End the minibuffer input",
           do_minibuffer_exit, 0)
@@ -8799,11 +9216,14 @@ static const CmdDef minibuffer_commands[] = {
     CMD2( "minibuffer-electric-yank", "C-y",
           "Yank from kill buffer with side effects",
           do_minibuffer_electric_yank, ES, "*")
+    CMD0( "minibuffer-show-ido-popup", "C-o",
+          "Show the ido completion candidates without changing the input",
+          do_minibuffer_show_ido_popup)
     CMD3( "minibuffer-isearch-forward", "C-s",
-          "Incremental search forward in completion popup",
+          "Cycle to the next ido candidate or search forward in the completion popup",
           do_minibuffer_isearch, ESi, "v", 1)
     CMD3( "minibuffer-isearch-backward", "C-r",
-          "Incremental search backward in completion popup",
+          "Cycle to the previous ido candidate or search backward in the completion popup",
           do_minibuffer_isearch, ESi, "v", -1)
     /* commands used to configure search flags */
     CMD0( "minibuffer-toggle-case-fold", "",
@@ -12979,6 +13399,8 @@ static int qe_init(QEmacsState *qs, int argc, char **argv)
 
     qs->hilite_region = 1;
     qs->auto_pair = 1;
+    qs->ido_mode = 1;
+    qs->ido_flex = 0;
     qs->line_number_mode = 1;
     qs->column_number_mode = 1;
     qs->shell_mode_auto_interactive = 1;

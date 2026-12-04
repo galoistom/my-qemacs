@@ -96,6 +96,10 @@ static VarDef var_table[] = {
            "Set to highlight the region after setting the mark." )
     S_VAR( "auto-pair", auto_pair, VAR_NUMBER, VAR_RW_SAVE,
            "Set to automatically insert matching brackets and quotes." )
+    S_VAR( "ido-mode", ido_mode, VAR_NUMBER, VAR_RW_SAVE,
+           "Set to filter minibuffer completions incrementally as you type (ido style)." )
+    S_VAR( "ido-flex", ido_flex, VAR_NUMBER, VAR_RW_SAVE,
+           "Set to allow flex (subsequence) matching for ido completions." )
     S_VAR_F( "line-number-mode", line_number_mode, VAR_NUMBER, VAR_RW_SAVE,
            qe_variable_set_value_line_number_mode,
            "Set to display line numbers in the mode line and left gutter." )

@@ -59,7 +59,7 @@ typedef struct FindFileState FindFileState;
 FindFileState *find_file_open(const char *path, const char *pattern, int flags);
 int find_file_next(FindFileState *s, char *filename, int filename_size);
 void find_file_close(FindFileState **sp);
-int qe_shell_match(const char *pattern, const char *string);
+int qe_shell_match(const char *str, const char *pattern);
 int is_directory(const char *path);
 int is_filepattern(const char *filespec);
 char *get_curdir(char *dest, size_t size);

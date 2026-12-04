@@ -130,7 +130,7 @@ struct CompleteState {
     struct EditState *s;
     struct EditState *target;
     struct CompletionDef *completion;
-    int start, end, len, fuzzy;
+    int start, end, len, fuzzy, flex, ido;
     char current[MAX_FILENAME_SIZE];
 };
 
@@ -1131,6 +1131,8 @@ struct QEmacsState {
     int ignore_equivalent;  /* ignore equivalent strings defined by `define-equivalent` */
     int hilite_region;  /* hilite the current region when selecting */
     int auto_pair;      /* insert matching delimiters automatically */
+    int ido_mode;       /* incremental filtering of minibuffer completions */
+    int ido_flex;       /* use flex (subsequence) matching for ido */
     int mmap_threshold; /* minimum file size for mmap */
     int max_load_size;  /* maximum file size for loading in memory */
     int default_tab_width;      /* DEFAULT_TAB_WIDTH */
@@ -1491,6 +1493,7 @@ typedef struct CompletionDef {
 #define CF_DIRNAME         16
 #define CF_RESOURCE        32
 #define CF_SAVE_LIST       64
+#define CF_IDO             128  /* ido-style incremental completion */
     int flags;
     /* custom handlers to start and end minibuffer edit session */
     void (*start_edit)(EditState *s);
@@ -1791,9 +1794,10 @@ void do_define_kbd_macro(EditState *s, const char *name, const char *keys,
                          const char *key_bind);
 void qe_save_macros(EditState *s, EditBuffer *b);
 
-#define COMPLETION_TAB    0
-#define COMPLETION_SPACE  1
-#define COMPLETION_OTHER  2
+#define COMPLETION_TAB        0
+#define COMPLETION_SPACE      1
+#define COMPLETION_OTHER      2
+#define COMPLETION_IDO_POPUP  3
 void do_minibuffer_complete(EditState *s, int type, int key, int argval);
 void do_minibuffer_complete_space(EditState *s, int key, int argval);
 void do_minibuffer_history(EditState *s, int n);

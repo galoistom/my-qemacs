@@ -708,7 +708,7 @@ TAGS: force
 	etags *.[ch]
 
 # s7 Scheme plugin (see S7_SCHEME.md)
-.PHONY: s7-plugin install-s7-plugin test-s7
+.PHONY: s7-plugin install-s7-plugin test-s7 test-ido
 
 s7-plugin:
 	$(MAKE) -C plugins/s7
@@ -718,6 +718,10 @@ install-s7-plugin: s7-plugin
 
 test-s7: qe s7-plugin
 	bash tests/s7/run.sh
+
+# ido style minibuffer completion (PTY tests, see notes/ido-mode.md)
+test-ido: qe
+	bash tests/ido/run.sh
 
 # autotest target
 test:
