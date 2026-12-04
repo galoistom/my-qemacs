@@ -44,21 +44,17 @@ UNIX editor. It has features that even big editors lack:
 @item Works on any VT100 terminals without termcap. UTF-8 VT100 support
   included with double width glyphs.
 
-@item X11 support. Support multiple proportional fonts at the same time. X Input
-  methods supported. Xft extension supported for anti aliased font display.
-
 @item
   Small! Full version (including HTML/XML/CSS2/DocBook rendering with all
   charsets and image parsers) is less than 1MB. Basic version (without bidir/unicode
-  scripts/input/X11/C/Shell/HTML/dired) optimized for size in 32-bit: 176KB.
+  scripts/input/C/Shell/HTML/dired) optimized for size in 32-bit: 176KB.
 
 @end itemize
 
 @chapter Invocation
 
 @example
-usage: qe [-h] [-nw] [-display display] [-geometry WxH]
-          [-fs ptsize] [filename...]
+usage: qe [-h] [-nw] [filename...]
 @end example
 
 @table @samp
@@ -89,15 +85,6 @@ load and save session files (disabled)
 
 @item -nw -no-windows
 force tty terminal usage
-
-@item -display DISPLAY
-set the X11 display to 'DISPLAY'
-
-@item -geometry WxH
-set the X11 display size
-
-@item -fs PTSIZE -font-size PTSIZE
-set the X11 default font size
 
 @end table
 
@@ -309,14 +296,6 @@ The following commands are useful:
 @table @code
 @item global_set_key(key, command)
 Set a global key binding to a command.
-
-@item set_display_size(width, height)
-(X11) Set the window size, in character cells.
-
-@item set_system_font(family, system_fonts)
-
-(X11) Maps a system font to a QEmacs font family. Multiple fonts can be
-given as fallback (@xref{fonts}).
 
 @item set_style(stylename, css_property, css_value)
 Set a colorization style (see @file{qestyle.h} and @file{config.eg} for
@@ -839,30 +818,6 @@ does the text alyout accordingly.
 The font @dfn{Unifont} is currently the best font for xterm. It is
 usually included in the linux distributions. You can find it at
 @url{http://czyborra.com/unifont/}.
-
-@section X11 display
-
-QEmacs knows three basic font families:
-
-@itemize
-@item @samp{sans} for sans serif fonts.
-@item @samp{serif} for serif fonts.
-@item @samp{fixed} for fixed or monospace fonts.
-@end itemize
-
-QEmacs maps these three families to system fonts. The default mapping
-is: @samp{helvetica} for sans, @samp{Times} for serif and @samp{fixed}
-for fixed.
-
-For each family, you can specify any number of @dfn{fallback fonts} that
-QEmacs can use if the requested glyph is not found in the current
-font. Currently, the font @samp{unifont} is used as fallback in all
-cases.
-
-You can use the command @code{set-system-font(family, fonts)} to change
-the default qemacs mapping. @code{family} is @code{sans}, @code{serif}
-or @code{fixed}, and @code{fonts} is a comma separated list of system
-fonts which are used as principal font and fallback fonts.
 
 @section Internal QEmacs fonts
 

@@ -520,8 +520,8 @@ files from untrusted sources.
   windows.  Use `qe-shell-command` for external work, `qe-add-timer` to
   spread work over the event loop, and `qe-read-string` instead of blocking
   on the minibuffer.
-- **No X11.**  `xqe` is not supported; the bridge is developed and tested
-  against the TTY front end and headless batch use.
+- **Test coverage.**  The bridge is developed and tested against the TTY
+  front end and headless batch use.
 - **`tqe` never contains s7.**  The tiny build loads no plugin and registers
   no Scheme command.
 - **Scheme output never goes to the terminal.**  `display`, `write`, error

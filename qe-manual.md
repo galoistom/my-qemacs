@@ -43,10 +43,6 @@ areas.
 - Works on any VT100 terminal without termcap. UTF-8 VT100 support
 included with double width glyphs.
 
-- X11 support. Supports multiple proportional fonts at the same time
-(like XEmacs). X Input methods supported. Xft extension supported for
-anti-aliased font display.
-
 - Bitmap images are displayed on graphics displays and as ASCII colored text
 on text terminals, which is handy when browsing files over an ssh connection.
 (QEmacs uses the public domain [`stb_image`](https://github.com/nothings/stb/blob/master/stb_image.h)

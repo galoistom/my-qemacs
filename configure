@@ -77,12 +77,7 @@ bigendian="no"
 
 tiny_only="no"
 tiny="yes"
-# X11 is opt-in; the Raylib frontend is a separate make qegui target.
-# The HTML renderer works in the terminal, so it stays enabled by default.
-x11="no"
-xv="auto"
-xshm="auto"
-xrender="auto"
+# The HTML renderer also works in the terminal.
 png="auto"
 ffmpeg="no"
 html="yes"
@@ -171,11 +166,10 @@ case $targetos in
     extralibs="-lnetwork"
     # dlopen() is in libroot already
     dllibs=""
-    # use Haiku GUI; avoid building for X11 even if there are headers around
+    # use the native Haiku GUI
     haiku="yes"
     html="yes"
     png="yes"
-    x11="no"
     ;;
   Linux)
     linux="yes"
@@ -208,24 +202,6 @@ if test "$png" = "auto" && test -f "/usr/include/png.h" ; then
     png="yes"
 fi
 
-x11_found="no"
-for x11path in /usr /opt/X11 /usr/X11R6; do
-    if test -f "$x11path/include/X11/Xlib.h" ; then
-        x11_found="yes"
-        x11_libdir="$x11path/lib"
-        x11_includedir="$x11path/include"
-        if test -f "$x11path/include/X11/extensions/Xv.h" ; then
-          if test -f "$x11path/include/X11/extensions/Xvlib.h" ; then
-            xv="yes"
-          fi
-        fi
-        if test -f "$x11path/include/X11/extensions/Xshm.h" ; then
-            xshm="yes"
-        fi
-        break
-    fi
-done
-
 if test -z `which texi2html 2>/dev/null` ; then
     doc="no"
 fi
@@ -244,11 +220,6 @@ echo "  --prefix=PREFIX          install in PREFIX [$prefix]"
 echo "  --enable-atari           enable atari cross compile"
 echo "  --enable-win32           enable win32 cross compile"
 echo "  --enable-cygwin          compile for cygwin systems"
-echo "  --enable-x11             build the X11 front end xqe (default: no)"
-echo "  --disable-x11            do not build any X11 support [default]"
-echo "  --disable-xv             disable Xvideo extension support"
-echo "  --disable-xshm           disable XShm extension support"
-echo "  --disable-xrender        disable Xrender extension support"
 echo "  --disable-tiny           do not build the very small version"
 echo "  --disable-html           disable the html renderer (works in a terminal)"
 echo "  --disable-png            disable png support"
@@ -359,18 +330,6 @@ for opt do
       --enable-tiny | --disable-tiny)
         tiny="$value"
         ;;
-      --enable-x11 | --disable-x11)
-        x11="$value"
-        ;;
-      --enable-xv | --disable-xv)
-        xv="$value"
-        ;;
-      --enable-xshm | --disable-xshm)
-        xshm="$value"
-        ;;
-      --enable-xrender | --disable-xrender)
-        xrender="$value"
-        ;;
       --enable-png | --disable-png)
         png="$value"
         ;;
@@ -395,25 +354,6 @@ for opt do
         ;;
     esac
 done
-
-# X11 is opt-in: --enable-x11 requests it (auto-detected, error if absent),
-# --disable-x11 or no option at all builds a terminal-only editor.
-case "$x11" in
-  auto|yes)
-    if test "$x11_found" != "yes" ; then
-        if test "$x11" = "yes" ; then
-            echo "X11 headers not found (omit --enable-x11 for a terminal-only build)"
-            exit 1
-        fi
-    fi
-    x11="$x11_found"
-    ;;
-esac
-if test "$x11" = "no" ; then
-    xv="no"
-    xshm="no"
-    xrender="no"
-fi
 
 if test -z "$datadir"; then
     datadir="${prefix}/share"
@@ -442,7 +382,6 @@ if test "$atari" = "yes" ; then
     network="no"
     doc="no"
     plugins="no"
-    x11="no"
     mmap="no"
     cygwin="no"
     exe=".tos"
@@ -464,7 +403,6 @@ if test "$win32" = "yes" ; then
     network="no"
     doc="no"
     plugins="no"
-    x11="no"
     mmap="no"
     cygwin="no"
     exe=".exe"
@@ -472,7 +410,6 @@ fi
 
 if test "$cygwin" = "yes" ; then
     doc="no"
-    x11="no"
     png="no"
     ffmpeg="no"
     html="no"
@@ -482,7 +419,6 @@ fi
 
 if test "$mingw" = "yes" ; then
     doc="no"
-    x11="no"
     png="no"
     ffmpeg="no"
     html="no"
@@ -490,21 +426,13 @@ if test "$mingw" = "yes" ; then
     exe=".exe"
 fi
 
-if test "$x11" = "no" ; then
-    xv="no"
-    xshm="no"
-    xrender="no"
-fi
-if test "$xv" = "auto" ; then xv="no" ; fi
-if test "$xshm" = "auto" ; then xshm="no" ; fi
-if test "$xrender" = "auto" ; then xrender="no" ; fi
 if test "$png" = "auto" ; then
     if test -f "/usr/include/png.h" ; then png="yes" ; else png="no" ; fi
 fi
 
 # without a graphical front end, video playback is pointless, but the HTML
 # renderer still works in the terminal
-if test "$x11" = "no" -a "$haiku" = "no" ; then
+if test "$haiku" = "no" ; then
     ffmpeg="no"
 fi
 
@@ -552,10 +480,6 @@ fi
 if test "$tiny_only" = "yes" ; then
     tiny="yes"
     ffmpeg="no"
-    x11="no"
-    xv="no"
-    xshm="no"
-    xrender="no"
     png="no"
     html="no"
     plugins="no"
@@ -628,15 +552,6 @@ if $cc -o $TMPO $TMPC 2> /dev/null ; then
     has_typeof="yes"
 fi
 
-if test "$x11" = "yes" ; then
-    if test ! -z "$x11_libdir" ; then
-        XLDFLAGS="$XLDFLAGS -L$x11_libdir"
-    fi
-    if test ! -z "$x11_includedir" ; then
-        XCFLAGS="$XCFLAGS -I$x11_includedir"
-    fi
-fi
-
 echo "VERSION            " `head $source_path/VERSION`
 echo "Install prefix      $prefix"
 echo "Shared data dir     $datadir"
@@ -648,12 +563,6 @@ echo "  cpu               $cpu"
 echo "  targetos          $targetos"
 echo "Tiny build          $tiny"
 echo "Tiny-only build     $tiny_only"
-echo "X11 support         $x11"
-if test "$x11" = "yes" ; then
-  echo "Xvideo support      $xv"
-  echo "XShm support        $xshm"
-  #echo "Xrender support     $xrender"
-fi
 echo "libpng support      $png"
 echo "FFMPEG support      $ffmpeg"
 echo "Graphical HTML      $html"
@@ -689,9 +598,6 @@ echo "INSTALL=install" >> $TMPMAK
 echo "CFLAGS=$CFLAGS" >> $TMPMAK
 echo "LIBS=$LIBS" >> $TMPMAK
 echo "LDFLAGS=$LDFLAGS" >> $TMPMAK
-echo "XCFLAGS=$XCFLAGS" >> $TMPMAK
-echo "XLIBS=$XLIBS" >> $TMPMAK
-echo "XLDFLAGS=$XLDFLAGS" >> $TMPMAK
 echo "EXE=$exe" >> $TMPMAK
 echo "TARGET_OS=$targetos" >> $TMPMAK
 echo "TARGET_ARCH=$cpu" >> $TMPMAK
@@ -784,26 +690,6 @@ fi
 if test "$haiku" = "yes" ; then
   echo "#define CONFIG_HAIKU 1" >> $TMPH
   echo "CONFIG_HAIKU=yes" >> $TMPMAK
-fi
-
-if test "$x11" = "yes" ; then
-  #echo "#define CONFIG_X11 1" >> $TMPH
-  echo "CONFIG_X11=yes" >> $TMPMAK
-fi
-
-if test "$xv" = "yes" ; then
-  echo "#define CONFIG_XV 1" >> $TMPH
-  echo "CONFIG_XV=yes" >> $TMPMAK
-fi
-
-if test "$xshm" = "yes" ; then
-  echo "#define CONFIG_XSHM 1" >> $TMPH
-  echo "CONFIG_XSHM=yes" >> $TMPMAK
-fi
-
-if test "$xrender" = "yes" ; then
-  echo "#define CONFIG_XRENDER 1" >> $TMPH
-  echo "CONFIG_XRENDER=yes" >> $TMPMAK
 fi
 
 if test "$s7" = "yes" ; then

@@ -138,9 +138,6 @@ endif
 ifdef CONFIG_TINY
   TARGETS += tqe
 endif
-ifdef CONFIG_X11
-  TARGETS += xqe
-endif
 ifdef CONFIG_DOC
   TARGETS += qe-doc.html
 endif
@@ -150,7 +147,6 @@ all: $(TARGETS)
 
 # targets that require recursion
 qe:		force;	$(MAKE) TARGET=qe
-xqe:		force;	$(MAKE) TARGET=xqe TARGET_OBJ=qe TARGET_X11=1
 tqe:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1
 tqe1:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1 tqe1$(EXE)
 libqe:		force;	$(MAKE) TARGET=libqe TARGET_OBJ=qe TARGET_EMBED=1
@@ -159,13 +155,12 @@ asan qe_asan:	force;	$(MAKE) TARGET=qe ASAN=1
 msan qe_msan:	force;	$(MAKE) TARGET=qe MSAN=1
 ubsan qe_ubsan:	force;	$(MAKE) TARGET=qe UBSAN=1
 debug qe_debug:	force;	$(MAKE) TARGET=qe DEBUG=1
-xqe_debug:	force;	$(MAKE) TARGET=xqe TARGET_OBJ=qe TARGET_X11=1 DEBUG=1
 tqe_debug:	force;	$(MAKE) TARGET=tqe TARGET_TINY=1 DEBUG=1
 qe-manual.md:   force;  $(MAKE) TARGET=qe qe-manual.md
 
 else
 
-# We have a specific TARGET (qe, xqe or tqe)
+# We have a specific TARGET (qe, tqe, libqe or qegui)
 
 ifeq (,$(TARGET_OBJ))
 TARGET_OBJ:=$(TARGET)
@@ -306,24 +301,6 @@ else
   OBJS+= modes/stb.o
 endif
 
-ifdef TARGET_X11
-  OBJS+= x11.o
-  #ECHO_CFLAGS += -DCONFIG_X11
-  #DEFINES += -DCONFIG_X11
-  CFLAGS += $(XCFLAGS)
-  LDFLAGS += $(XLDFLAGS)
-  LIBS += $(XLIBS)
-  ifdef CONFIG_XRENDER
-    LIBS += -lXrender
-  endif
-  ifdef CONFIG_XV
-    LIBS += -lXv
-  endif
-  ifdef CONFIG_XSHM
-    LIBS += -lXext
-  endif
-  LIBS += -lX11 $(DLLIBS)
-endif
 endif	# TARGET_TINY
 
 ifdef TARGET_EMBED
@@ -700,7 +677,7 @@ clean:
 	rm -f qe-doc.aux qe-doc.info qe-doc.log qe-doc.pdf qe-doc.toc
 	rm -rf *.dSYM *.gch .objs* .tobjs* .xobjs* bin
 	rm -f *~ *.o *.a *.exe *_g *_debug TAGS gmon.out core *.exe.stackdump \
-           qe tqe tqe1 xqe kmaptoqe ligtoqe html2png cptoqe jistoqe \
+           qe tqe tqe1 kmaptoqe ligtoqe html2png cptoqe jistoqe \
            fbftoqe fbffonts.c allmodules.txt basemodules.txt '.#'*[0-9] \
            *qe_asan *qe_msan *qe_ubsan
 
@@ -712,14 +689,10 @@ install: $(TARGETS) qe.1
 	$(INSTALL) -m 755 -d $(DESTDIR)$(prefix)/bin
 	$(INSTALL) -m 755 -d $(DESTDIR)$(mandir)/man1
 	$(INSTALL) -m 755 -d $(DESTDIR)$(datadir)/qe
-ifdef CONFIG_X11
-	$(INSTALL) -m 755 -s xqe$(EXE) $(DESTDIR)$(prefix)/bin/qemacs$(EXE)
-else
-  ifdef CONFIG_TINY_ONLY
+ifdef CONFIG_TINY_ONLY
 	$(INSTALL) -m 755 -s tqe$(EXE) $(DESTDIR)$(prefix)/bin/qemacs$(EXE)
-  else
+else
 	$(INSTALL) -m 755 -s qe$(EXE) $(DESTDIR)$(prefix)/bin/qemacs$(EXE)
-  endif
 endif
 	ln -sf qemacs$(EXE) $(DESTDIR)$(prefix)/bin/qe$(EXE)
 ifdef CONFIG_FFMPEG
@@ -747,7 +720,6 @@ uninstall:
 	rm -f $(DESTDIR)$(prefix)/bin/qemacs$(EXE)   \
 	      $(DESTDIR)$(prefix)/bin/qe$(EXE)       \
 	      $(DESTDIR)$(prefix)/bin/tqe$(EXE)      \
-	      $(DESTDIR)$(prefix)/bin/xqe$(EXE)      \
 	      $(DESTDIR)$(prefix)/bin/ffplay$(EXE)   \
 	      $(DESTDIR)$(mandir)/man1/qe.1          \
 	      $(DESTDIR)$(datadir)/qe/kmaps          \
@@ -796,14 +768,12 @@ colortest:
 help:
 	@echo "Usage: make [targets] [BUILD_ALL=1] [DEBUG=1] [VERBOSE=1]"
 	@echo "Configuration (run ./configure --help for options):"
-	@echo "  X11 support         $(if $(CONFIG_X11),yes,no)"
 	@echo "  Plugins support     $(if $(CONFIG_DLL),yes,no)"
 	@echo "  s7 Scheme (static)  $(if $(CONFIG_S7),yes,no)"
 	@echo "  Tree-sitter support $(if $(CONFIG_TREESITTER),yes,no)"
 	@echo "Targets:"
 	@echo "  all [default]: build the configured targets ($(TARGETS))"
 	@echo "  qe: build the terminal editor"
-	@echo "  xqe: build the X11 editor (./configure --enable-x11)"
 	@echo "  tqe: build the tiny editor (no s7 Scheme)"
 	@echo "  qegui: build the experimental Raylib frontend (requires Nim and Raylib)"
 	@echo "  libqe: build the embeddable static library (libqe.a)"

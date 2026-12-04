@@ -8,7 +8,7 @@ a small UNIX editor with Emacs-style commands and key bindings. The fork adds:
 - [s7 Scheme scripting](S7_SCHEME.md): a REPL, editor commands and hooks, and
   an [example configuration](examples/init.scm).
 - An experimental Raylib frontend (`qegui`), built separately from the
-  terminal editor and the X11 frontend.
+  terminal editor. This fork no longer includes the native X11 frontend (`xqe`).
 
 ## Quick Description
 
@@ -49,10 +49,6 @@ areas.
 - Works on any VT100 terminal without termcap. UTF-8 VT100 support
 included with double width glyphs.
 
-- X11 support. Supports multiple proportional fonts at the same time
-(like XEmacs). X Input methods supported. Xft extension supported for
-anti-aliased font display.
-
 - Bitmap images are displayed on graphics displays and as colored text
 on text terminals, which is handy when browsing files over an ssh connection.
 (QEmacs uses the public domain [`stb_image`](https://github.com/nothings/stb/blob/master/stb_image.h)
@@ -69,16 +65,16 @@ make qe
 ```
 
 `./configure --help` lists build options. The configuration summary reports
-whether static s7, plugin loading, X11, and Tree-sitter are enabled. After
+whether static s7, plugin loading, and Tree-sitter are enabled. After
 configuration, `make help` shows the current settings and build targets.
 
 - **s7 Scheme (static):** run `./configure --enable-s7`, then `make qe`.
   The default build does not include s7. With plugin loading enabled, use
   `make install-s7-plugin` to build and install the optional plugin in `~/.qe`
   instead. See [the s7 guide](S7_SCHEME.md) for setup and examples.
-- **X11:** run `./configure --enable-x11`, then `make xqe`.
 - **Experimental Raylib frontend:** with Nim and Raylib installed, run
-  `make qegui` after configuration. It does not require `--enable-x11`.
+  `make qegui` after configuration. Its window-system dependencies come
+  from the installed Raylib build.
 
 Run `make` to build all configured default targets, or `make install` to
 install them under the configured prefix (`/usr/local` by default). The

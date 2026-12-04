@@ -112,13 +112,10 @@ UNIX editor. It has features that even big editors lack:
 </li><li> Works on any VT100 terminals without termcap. UTF-8 VT100 support
   included with double width glyphs.
 
-</li><li> X11 support. Support multiple proportional fonts at the same time. X Input
-  methods supported. Xft extension supported for anti aliased font display.
-
 </li><li>
   Small! Full version (including HTML/XML/CSS2/DocBook rendering with all
   charsets and image parsers) is less than 1MB. Basic version (without bidir/unicode
-  scripts/input/X11/C/Shell/HTML/dired) optimized for size in 32-bit: 176KB.
+  scripts/input/C/Shell/HTML/dired) optimized for size in 32-bit: 176KB.
 
 </li></ul>
 
@@ -142,8 +139,7 @@ UNIX editor. It has features that even big editors lack:
 <h1 class="chapter">2 Invocation</h1>
 
 <div class="example">
-<pre class="example">usage: qe [-h] [-nw] [-display display] [-geometry WxH]
-          [-fs ptsize] [filename...]
+<pre class="example">usage: qe [-h] [-nw] [filename...]
 </pre></div>
 
 <dl compact="compact">
@@ -181,18 +177,6 @@ UNIX editor. It has features that even big editors lack:
 </dd>
 <dt>&lsquo;<samp>-nw -no-windows</samp>&rsquo;</dt>
 <dd><p>force tty terminal usage
-</p>
-</dd>
-<dt>&lsquo;<samp>-display DISPLAY</samp>&rsquo;</dt>
-<dd><p>set the X11 display to &rsquo;DISPLAY&rsquo;
-</p>
-</dd>
-<dt>&lsquo;<samp>-geometry WxH</samp>&rsquo;</dt>
-<dd><p>set the X11 display size
-</p>
-</dd>
-<dt>&lsquo;<samp>-fs PTSIZE -font-size PTSIZE</samp>&rsquo;</dt>
-<dd><p>set the X11 default font size
 </p>
 </dd>
 </dl>
@@ -687,16 +671,6 @@ line of the configuration file is a QEmacs command with a C like syntax
 <dl compact="compact">
 <dt><code>global_set_key(key, command)</code></dt>
 <dd><p>Set a global key binding to a command.
-</p>
-</dd>
-<dt><code>set_display_size(width, height)</code></dt>
-<dd><p>(X11) Set the window size, in character cells.
-</p>
-</dd>
-<dt><code>set_system_font(family, system_fonts)</code></dt>
-<dd>
-<p>(X11) Maps a system font to a QEmacs font family. Multiple fonts can be
-given as fallback (See section <a href="#fonts">Fonts</a>).
 </p>
 </dd>
 <dt><code>set_style(stylename, css_property, css_value)</code></dt>
@@ -1475,7 +1449,7 @@ mode. It is activated by &lsquo;<samp>M-x docbook-mode</samp>&rsquo;.
 <tr><td valign="middle" align="left">[<a href="#fonts" title="Beginning of this chapter or previous chapter"> &lt;&lt; </a>]</td>
 <td valign="middle" align="left">[<a href="#fonts" title="Previous section in reading order"> &lt; </a>]</td>
 <td valign="middle" align="left">[<a href="#fonts" title="Up section"> Up </a>]</td>
-<td valign="middle" align="left">[<a href="#X11-display" title="Next section in reading order"> &gt; </a>]</td>
+<td valign="middle" align="left">[<a href="#Internal-QEmacs-fonts" title="Next section in reading order"> &gt; </a>]</td>
 <td valign="middle" align="left">[<a href="#Html2png-Tool" title="Next chapter"> &gt;&gt; </a>]</td>
 <td valign="middle" align="left"> &nbsp; </td>
 <td valign="middle" align="left"> &nbsp; </td>
@@ -1514,51 +1488,10 @@ usually included in the linux distributions. You can find it at
 <a href="http://czyborra.com/unifont/">http://czyborra.com/unifont/</a>.
 </p>
 <hr>
-<a name="X11-display"></a>
-<table class="header" cellpadding="1" cellspacing="1" border="0">
-<tr><td valign="middle" align="left">[<a href="#fonts" title="Beginning of this chapter or previous chapter"> &lt;&lt; </a>]</td>
-<td valign="middle" align="left">[<a href="#VT100-display" title="Previous section in reading order"> &lt; </a>]</td>
-<td valign="middle" align="left">[<a href="#fonts" title="Up section"> Up </a>]</td>
-<td valign="middle" align="left">[<a href="#Internal-QEmacs-fonts" title="Next section in reading order"> &gt; </a>]</td>
-<td valign="middle" align="left">[<a href="#Html2png-Tool" title="Next chapter"> &gt;&gt; </a>]</td>
-<td valign="middle" align="left"> &nbsp; </td>
-<td valign="middle" align="left"> &nbsp; </td>
-<td valign="middle" align="left"> &nbsp; </td>
-<td valign="middle" align="left"> &nbsp; </td>
-<td valign="middle" align="left">[<a href="#Introduction" title="Cover (top) of document">Top</a>]</td>
-<td valign="middle" align="left">[Contents]</td>
-<td valign="middle" align="left">[Index]</td>
-<td valign="middle" align="left">[<a href="#SEC_About" title="About (help)"> ? </a>]</td>
-</tr></table>
-<h2 class="section">7.2 X11 display</h2>
-
-<p>QEmacs knows three basic font families:
-</p>
-<ul>
-<li> &lsquo;<samp>sans</samp>&rsquo; for sans serif fonts.
-</li><li> &lsquo;<samp>serif</samp>&rsquo; for serif fonts.
-</li><li> &lsquo;<samp>fixed</samp>&rsquo; for fixed or monospace fonts.
-</li></ul>
-
-<p>QEmacs maps these three families to system fonts. The default mapping
-is: &lsquo;<samp>helvetica</samp>&rsquo; for sans, &lsquo;<samp>Times</samp>&rsquo; for serif and &lsquo;<samp>fixed</samp>&rsquo;
-for fixed.
-</p>
-<p>For each family, you can specify any number of <em>fallback fonts</em> that
-QEmacs can use if the requested glyph is not found in the current
-font. Currently, the font &lsquo;<samp>unifont</samp>&rsquo; is used as fallback in all
-cases.
-</p>
-<p>You can use the command <code>set-system-font(family, fonts)</code> to change
-the default qemacs mapping. <code>family</code> is <code>sans</code>, <code>serif</code>
-or <code>fixed</code>, and <code>fonts</code> is a comma separated list of system
-fonts which are used as principal font and fallback fonts.
-</p>
-<hr>
 <a name="Internal-QEmacs-fonts"></a>
 <table class="header" cellpadding="1" cellspacing="1" border="0">
 <tr><td valign="middle" align="left">[<a href="#fonts" title="Beginning of this chapter or previous chapter"> &lt;&lt; </a>]</td>
-<td valign="middle" align="left">[<a href="#X11-display" title="Previous section in reading order"> &lt; </a>]</td>
+<td valign="middle" align="left">[<a href="#VT100-display" title="Previous section in reading order"> &lt; </a>]</td>
 <td valign="middle" align="left">[<a href="#fonts" title="Up section"> Up </a>]</td>
 <td valign="middle" align="left">[<a href="#Html2png-Tool" title="Next section in reading order"> &gt; </a>]</td>
 <td valign="middle" align="left">[<a href="#Html2png-Tool" title="Next chapter"> &gt;&gt; </a>]</td>
@@ -1571,7 +1504,7 @@ fonts which are used as principal font and fallback fonts.
 <td valign="middle" align="left">[Index]</td>
 <td valign="middle" align="left">[<a href="#SEC_About" title="About (help)"> ? </a>]</td>
 </tr></table>
-<h2 class="section">7.3 Internal QEmacs fonts</h2>
+<h2 class="section">7.2 Internal QEmacs fonts</h2>
 
 <p>In the tool &lsquo;<samp>html2png</samp>&rsquo;, QEmacs uses internal fonts which are the
 &lsquo;<samp>Times</samp>&rsquo;, &lsquo;<samp>Helvetica</samp>&rsquo; and &lsquo;<samp>Unifont</samp>&rsquo; supplied in X11. They
