@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=QEmacs
+GenericName=Text Editor
+Comment=Quick Emacs with the Raylib GUI
+Exec=qegui %F
+Icon=qemacs
+Terminal=false
+Categories=Development;TextEditor;
+Keywords=emacs;editor;text;
+# If the window is not grouped with this launcher, find its class with
+#   xprop WM_CLASS   (click the qegui window)
+# and add:  StartupWMClass=<class>
