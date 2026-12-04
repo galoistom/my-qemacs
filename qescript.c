@@ -42,6 +42,7 @@ typedef struct QEmacsDataSource {
     int line_num;           // source line number at ds->p
     int start_line;         // the source line number of ds->start_p
     int newline_seen;       // current token is first on line
+    int had_error;          // sticky: never replace source after an error
     int tok;                // token type
     int prec;               // operator precedence
     int len;                // length of TOK_STRING and TOK_ID string
@@ -191,6 +192,7 @@ static void qe_cfg_error(QEmacsDataSource *ds, const char *fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
+    ds->had_error = 1;
     put_status(ds->s, "!\007\006script error: %s", buf);
 }
 
@@ -658,6 +660,8 @@ static int qe_cfg_expr(QEmacsDataSource *ds, QEValue *sp, int prec0, int skip) {
     int start_line = ds->line_num;
     int tok = ds->tok;
 
+    if (ds->had_error || tok == TOK_ERR)
+        return 1;
     if (skip)
         return qe_cfg_skip_expr(ds);
 
@@ -743,9 +747,13 @@ again:
         int op = ds->tok;
         int prec = ds->prec;
 
+        if (ds->had_error || op == TOK_ERR)
+            return 1;
         if (prec < prec0)
             return 0;
         qe_cfg_next_token(ds);
+        if (ds->had_error || ds->tok == TOK_ERR)
+            return 1;
         if (op == ',')
             goto again;
 #ifndef CONFIG_TINY
@@ -867,6 +875,8 @@ again:
 #endif
     }
 fail:
+    if (ds->had_error || ds->tok == TOK_ERR)
+        return 1;
     ds->p = start_p;
     ds->line_num = start_line;
     qe_cfg_next_token(ds);
@@ -1063,8 +1073,9 @@ static int qe_cfg_skip_expr(QEmacsDataSource *ds) {
     int level = 0;
 
     // XXX: should match bracket types
-    for (;;) {
+    while (!ds->had_error) {
         switch (ds->tok) {
+        case TOK_ERR:
         case TOK_EOF:
             // XXX: should potentially complain about missing )]} */
             return 1;
@@ -1089,6 +1100,7 @@ static int qe_cfg_skip_expr(QEmacsDataSource *ds) {
         }
         qe_cfg_next_token(ds);
     }
+    return 1;
 }
 
 #ifndef CONFIG_TINY
@@ -1260,15 +1272,20 @@ static int qe_cfg_call(QEmacsDataSource *ds, QEValue *sp, const CmdDef *d) {
 }
 
 static int qe_cfg_stmt(QEmacsDataSource *ds, QEValue *sp, int skip) {
+    const char *start = ds->p;
     int res = 0;
 
+    if (ds->had_error || ds->tok == TOK_ERR)
+        return 1;
     if (has_token(ds, '{')) {
         /* handle blocks */
-        while (!has_token(ds, '}')) {
+        while (!ds->had_error && !has_token(ds, '}')) {
             if (ds->tok == TOK_EOF) {
                 qe_cfg_error(ds, "missing '}'");
-                return 1;
+                ds->tok = TOK_ERR;
             }
+            if (ds->tok == TOK_ERR)
+                return 1;
             res |= qe_cfg_stmt(ds, sp, skip);
         }
         return res;
@@ -1298,6 +1315,13 @@ static int qe_cfg_stmt(QEmacsDataSource *ds, QEValue *sp, int skip) {
         //if (!res)
             qe_cfg_error(ds, "missing ';'");
     }
+    if (ds->p == start && ds->tok != TOK_EOF && ds->tok != TOK_ERR) {
+        /* An expression error can leave the offending token unconsumed.
+           Stop rather than retrying that same statement on every loop. */
+        qe_cfg_error(ds, "unexpected token in QEScript statement");
+        ds->tok = TOK_ERR;
+        return 1;
+    }
     return res;
 }
 
@@ -1315,7 +1339,7 @@ static int qe_parse_script(EditState *s, QEmacsDataSource *ds) {
     qs->ec.lineno = ds->line_num = 1;
 
     qe_cfg_next_token(ds);
-    while (ds->tok != TOK_EOF && ds->tok != TOK_ERR) {
+    while (!ds->had_error && ds->tok != TOK_EOF && ds->tok != TOK_ERR) {
         if (qe_cfg_stmt(ds, sp, 0))
             sp->type = TOK_VOID;
     }
@@ -1324,7 +1348,7 @@ static int qe_parse_script(EditState *s, QEmacsDataSource *ds) {
         ds->p = ds->buf = NULL;
     }
     qs->ec = ec_save;
-    return sp->type;
+    return ds->had_error || ds->tok == TOK_ERR ? TOK_ERR : sp->type;
 }
 
 static void qe_cfg_postprocess(EditState *s, QEmacsDataSource *ds, int argval) {
@@ -1443,6 +1467,16 @@ void do_eval_region(EditState *s, int argval) {
 }
 
 void do_eval_buffer(EditState *s, int argval) {
+    const char *name = s->b->filename[0] ? s->b->filename : s->b->name;
+
+    if (match_extension(name, "scm")) {
+        if (qe_find_cmd(s->qs, "s7-eval-buffer")) {
+            do_execute_command(s, "s7-eval-buffer", argval);
+        } else {
+            put_error(s, "Evaluating a Scheme buffer requires s7.");
+        }
+        return;
+    }
     do_eval_buffer_region(s, 0, s->b->total_size, argval);
 }
 
@@ -1502,7 +1536,7 @@ static const CmdDef parser_commands[] = {
           "Evaluate qemacs expressions in a region",
           do_eval_region, ESi, "P")
     CMD2( "eval-buffer", "",
-          "Evaluate qemacs expressions in the buffer",
+          "Evaluate the buffer as QEScript, or as Scheme for .scm files",
           do_eval_buffer, ESi, "P")
 };
 

@@ -128,8 +128,9 @@ Set font files and the optional white cursor trail in the same `init.scm`:
 (qe-set-var "gui-font-file" "~/.local/share/fonts/CascadiaMono.ttf")
 (qe-set-var "gui-italic-font-file" "~/.local/share/fonts/CascadiaMonoItalic.ttf")
 (qe-set-var "gui-icon-font-file" "~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf")
-(qe-set-var "gui-cursor-trail" 180)       ; duration in ms; 0 disables it
+(qe-set-var "gui-cursor-trail" 1200)       ; duration in ms (0–2000); 0 disables it
 (qe-set-var "gui-cursor-trail-threshold" 2) ; minimum jump in cells
+(qe-set-var "gui-cursor-opacity" 255)      ; 255 = solid, 0 = outline only
 ```
 
 Use scalable font files (not family names). Empty or unusable paths fall
@@ -139,6 +140,8 @@ no italic face is specified, the regular face is used for italic text too.
 applied without a restart when set in the running editor. The example init
 opts into the Kitty-inspired trail; without a setting it is off. The white
 caret always appears at the real insertion point; only the tail animates.
+`M-x eval-buffer` evaluates `.scm` buffers with s7. Use `M-x s7-eval-region`
+to re-evaluate just the lines that changed instead of re-running the whole init.
 
 `M-x shell` closes its buffer and returns to the previous buffer when the
 shell exits normally. Compilation and shell command output remain available.

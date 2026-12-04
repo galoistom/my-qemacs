@@ -141,6 +141,7 @@ const char *qe_embed_font_file(int face);
 unsigned int qe_embed_font_revision(void);
 int qe_embed_cursor_trail_ms(void);
 int qe_embed_cursor_trail_threshold(void);
+int qe_embed_cursor_opacity(void);
 void qe_embed_send_char(QEmacsState *qs, uint32_t codepoint, int mods);
 void qe_embed_send_special_key(QEmacsState *qs, QEEmbedSpecialKey key, int mods);
 void qe_embed_send_mouse(QEmacsState *qs, int ev_kind, int x, int y, int button, int mods);

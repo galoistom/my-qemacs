@@ -26,7 +26,7 @@ proc sample*(trail: CursorTrail, now: float64): TrailSample =
   let cy = float32(trail.target.y) + float32(trail.target.h) * 0.5f
   result = (trail.fromX + (cx - trail.fromX) * progress,
             trail.fromY + (cy - trail.fromY) * progress,
-            (1.0f - t) * (1.0f - t))
+            1.0f - progress)
 
 proc track*(trail: var CursorTrail, target, clip: CursorRect, now: float64,
             durationMs, threshold: cint) =

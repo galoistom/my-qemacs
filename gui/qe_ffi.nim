@@ -101,6 +101,7 @@ proc qe_embed_font_file*(face: cint): cstring {.importc, qeImport.}
 proc qe_embed_font_revision*(): cuint {.importc, qeImport.}
 proc qe_embed_cursor_trail_ms*(): cint {.importc, qeImport.}
 proc qe_embed_cursor_trail_threshold*(): cint {.importc, qeImport.}
+proc qe_embed_cursor_opacity*(): cint {.importc, qeImport.}
 proc qe_embed_send_char*(qs: ptr QEmacsState, codepoint: uint32, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_special_key*(qs: ptr QEmacsState, key: QEEmbedSpecialKey, mods: cint) {.importc, qeImport.}
 proc qe_embed_send_mouse*(qs: ptr QEmacsState, evKind, x, y, button, mods: cint) {.importc, qeImport.}

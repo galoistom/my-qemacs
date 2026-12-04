@@ -770,7 +770,36 @@ def test_shell_no_crash(home):
         session.close()
 
 
+def test_eval_buffer(home):
+    cases = [
+        ("eval-test.scm", ";;; } belongs to a Scheme comment\n(+ 123400 167)\n", "123567"),
+        ("eval-bad.qe", "}\n", "unexpected token in QEScript statement"),
+        ("eval-block.qe", "{\n", "missing '}'"),
+        ("eval-malformed.qe", "(123567\n", "')' expected"),
+        ("eval-skipped.qe", "if (0) 123abc; 456789\n", "invalid number"),
+    ]
+    for name, code, expected in cases:
+        with open(os.path.join(home, name), "w", encoding="utf-8") as fp:
+            fp.write(code)
+        session = QeSession(home, args=("-nw", "-q", name))
+        try:
+            check(session.expect(name), "test buffer did not open")
+            if name == "eval-malformed.qe":
+                session.write(b"\x15")  # C-u: would replace the source on success
+            mx(session, "eval-buffer")
+            check(session.expect(expected, timeout=3),
+                  "eval-buffer did not report %r for %s" % (expected, name))
+            if name == "eval-malformed.qe":
+                check("(123567" in session.screen.lines()[0], "failed evaluation erased the source")
+            if name == "eval-skipped.qe":
+                check("456789" not in session.screen.lines()[-1], "evaluation continued after a syntax error")
+            check(session.quit() == 0, "editor locked up after evaluating %s" % name)
+        finally:
+            session.close()
+
+
 TESTS = [
+    ("eval-buffer dialect and parser progress", test_eval_buffer),
     ("M-x shell (no crash)", test_shell_no_crash),
     ("sigint interrupt", test_sigint_interrupt),
     ("ctrl-g interrupt (raw tty)", test_ctrl_g_interrupt),

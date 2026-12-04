@@ -15,7 +15,7 @@ trail.track(far, pane, 1, 200, 2)
 let start = trail.sample(1)
 let middle = trail.sample(1.1)
 doAssert start.x == 15 and start.y == 10 and start.opacity == 1
-doAssert abs(middle.x - 65) < 0.001 and abs(middle.opacity - 0.25) < 0.001
+doAssert abs(middle.x - 65) < 0.001 and abs(middle.opacity - 0.5) < 0.001
 # Repaint at the same cell must not postpone expiry.
 trail.track(far, pane, 1.15, 200, 2)
 doAssert trail.sample(1.21).opacity == 0

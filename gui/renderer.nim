@@ -556,7 +556,9 @@ proc presentFrame*(r: var GuiRenderer) =
       if tail.opacity > 0.0f:
         r.drawTrail(tail, scale, cx, cy, cw, ch)
       if blinkOn or tail.opacity > 0.0f:
-        drawRectangle(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 95))
+        let opacity = uint8(qe_embed_cursor_opacity())
+        if opacity > 0:
+          drawRectangle(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: opacity))
         drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 255))
     else:
       drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 155))

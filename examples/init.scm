@@ -34,8 +34,9 @@
   ;; (qe-set-var "gui-font-file" "~/.local/share/fonts/CascadiaMono.ttf")
   ;; (qe-set-var "gui-italic-font-file" "~/.local/share/fonts/CascadiaMonoItalic.ttf")
   ;; (qe-set-var "gui-icon-font-file" "~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf")
-  (qe-set-var "gui-cursor-trail" 180)
-  (qe-set-var "gui-cursor-trail-threshold" 2))
+  (qe-set-var "gui-cursor-trail" 1200)
+  (qe-set-var "gui-cursor-trail-threshold" 2)
+  (qe-set-var "gui-cursor-opacity" 255))
 
 ;;; electric-pair-mode：输入 ( 自动补 ) —— QEmacs 的 auto-pair
 (set-var! 'auto-pair 1)
