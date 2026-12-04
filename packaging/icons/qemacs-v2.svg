@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- qemacs icon v2: the Emacs badge (purple disc + white ribbon "E") whose
+     silhouette is turned into a "Q" by a tail, plus a block cursor. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="40%" cy="32%" r="75%">
+      <stop offset="0" stop-color="#9b7ad6"/>
+      <stop offset="0.6" stop-color="#6a45aa"/>
+      <stop offset="1" stop-color="#3f2272"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d6c4f5"/>
+      <stop offset="0.6" stop-color="#8a64c8"/>
+      <stop offset="1" stop-color="#3a1f6a"/>
+    </linearGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ddd2f2"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd84d"/>
+      <stop offset="1" stop-color="#ff8a00"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="1.5" dy="3" stdDeviation="2.5" flood-color="#1a0838" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Emacs-style disc -->
+  <circle cx="120" cy="120" r="110" fill="url(#rim)"/>
+  <circle cx="120" cy="120" r="100" fill="url(#bg)"/>
+
+  <g filter="url(#shadow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- ribbon "E": top bar, fold, middle bar, fold, bottom bar -->
+    <path d="M170,64 C140,56 92,58 82,78 C72,98 104,108 138,110
+             C104,112 74,122 78,146 C82,170 132,174 168,166"
+          stroke="url(#glyph)" stroke-width="22"/>
+  </g>
+  <!-- block cursor after the E -->
+  <rect x="179" y="140" width="14" height="30" rx="2" fill="url(#amber)" filter="url(#shadow)"/>
+  <!-- Q tail: tapered amber swash cutting across the rim -->
+  <path d="M176,192 L192,176 C210,196 224,214 244,242 C218,228 198,210 176,192 Z"
+        fill="url(#amber)" stroke="#fff4cc" stroke-width="3" stroke-linejoin="round" filter="url(#shadow)"/>
+</svg>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- qemacs icon: Emacs-style purple badge, "Q" ring with a lightning-bolt tail
+     (quick & tiny) and an editor block cursor inside. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="38%" cy="30%" r="80%">
+      <stop offset="0" stop-color="#b18cff"/>
+      <stop offset="0.55" stop-color="#6a3fc4"/>
+      <stop offset="1" stop-color="#2e1863"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d9c8ff"/>
+      <stop offset="1" stop-color="#1f0f47"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e2d9f7"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe066"/>
+      <stop offset="0.5" stop-color="#ffb020"/>
+      <stop offset="1" stop-color="#ff6a00"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="2" dy="4" stdDeviation="3" flood-color="#12062e" flood-opacity="0.55"/>
+    </filter>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <polygon points="122,120 238,151 173,229" fill="#000"/>
+    </mask>
+  </defs>
+
+  <!-- badge -->
+  <circle cx="128" cy="128" r="122" fill="url(#rim)"/>
+  <circle cx="128" cy="128" r="114" fill="url(#bg)"/>
+  <ellipse cx="128" cy="70" rx="86" ry="50" fill="url(#gloss)"/>
+
+  <g filter="url(#shadow)">
+    <!-- calligraphic Q ring (thick lower-left, thin upper-right, like the Emacs "E" swash), open at lower right -->
+    <path d="M52,120 a70,70 0 1 0 140,0 a70,70 0 1 0 -140,0 Z M82,116 a44,44 0 1 1 88,0 a44,44 0 1 1 -88,0 Z"
+          fill="url(#ring)" fill-rule="evenodd" mask="url(#gap)"/>
+    <!-- block cursor -->
+    <rect x="115" y="94" width="22" height="44" rx="3" fill="url(#bolt)"/>
+    <!-- lightning-bolt tail -->
+    <path d="M146,128 L190,140 L178,153 L208,202 L150,166 L163,155 L134,145 Z"
+          fill="url(#bolt)" stroke="#fff3c4" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
+</svg>
