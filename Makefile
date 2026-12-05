@@ -151,6 +151,7 @@ tqe:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1
 tqe1:		force;	$(MAKE) TARGET=tqe TARGET_TINY=1 tqe1$(EXE)
 libqe:		force;	$(MAKE) TARGET=libqe TARGET_OBJ=qe TARGET_EMBED=1
 qegui:		force;	$(MAKE) TARGET=qegui TARGET_OBJ=qe TARGET_EMBED=1
+qegui-sdl:	force;	$(MAKE) TARGET=qegui-sdl TARGET_OBJ=qegui-sdl TARGET_EMBED=1
 asan qe_asan:	force;	$(MAKE) TARGET=qe ASAN=1
 msan qe_msan:	force;	$(MAKE) TARGET=qe MSAN=1
 ubsan qe_ubsan:	force;	$(MAKE) TARGET=qe UBSAN=1
@@ -160,7 +161,7 @@ qe-manual.md:   force;  $(MAKE) TARGET=qe qe-manual.md
 
 else
 
-# We have a specific TARGET (qe, tqe, libqe or qegui)
+# We have a specific TARGET (qe, tqe, libqe, qegui or qegui-sdl)
 
 ifeq (,$(TARGET_OBJ))
 TARGET_OBJ:=$(TARGET)
@@ -325,10 +326,12 @@ ifdef TARGET_EMBED
 EMBED_OBJS:= $(patsubst $(OBJS_DIR)/qe.o,$(OBJS_DIR)/qe_embed_main.o,$(OBJS))
 RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null || echo -I/opt/homebrew/include)
 RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null || echo -L/opt/homebrew/lib -lraylib)
+SDL3_CFLAGS   = $(shell pkg-config --cflags sdl3)
+SDL3_LIBS     = $(shell pkg-config --libs sdl3)
 FREETYPE_CFLAGS := $(shell pkg-config --cflags freetype2 2>/dev/null || echo -I/opt/homebrew/include/freetype2)
 FREETYPE_LIBS   := $(shell pkg-config --libs freetype2 2>/dev/null || echo -L/opt/homebrew/lib -lfreetype)
 NIM ?= nim
-NIM_SRCS := gui/qemacs_gui.nim gui/raylib_ffi.nim gui/qe_ffi.nim gui/keymap.nim \
+NIM_SRCS := gui/qemacs_gui.nim gui/backend.nim gui/key_codes.nim gui/qe_ffi.nim gui/keymap.nim \
             gui/renderer.nim gui/font_raster.nim gui/cursor_trail.nim
 ifeq (,$(DEBUG_SUFFIX))
   NIM_FLAGS := -d:release --mm:arc
@@ -361,12 +364,21 @@ libqe.a: $(OBJS_DIR)/libqe.a
 	@rm -f $@
 	cp $< $@
 
-qegui$(EXE): $(OBJS_DIR)/libqe.a $(DEP_LIBS) $(NIM_SRCS) Makefile
+qegui$(EXE): $(OBJS_DIR)/libqe.a $(DEP_LIBS) $(NIM_SRCS) gui/raylib_ffi.nim Makefile
 	$(echo) NIM $@
 	$(cmd)  $(NIM) c $(NIM_FLAGS) \
 		--nimcache:$(OBJS_DIR)/nimcache \
 		--passC:"-I$(DEPTH) $(RAYLIB_CFLAGS) $(FREETYPE_CFLAGS)" \
 		--passL:"$(OBJS_DIR)/libqe.a $(DEP_LIBS) $(LDFLAGS) $(LIBS) $(RAYLIB_LIBS) $(FREETYPE_LIBS)" \
+		-o:$@ gui/qemacs_gui.nim
+
+qegui-sdl$(EXE): $(OBJS_DIR)/libqe.a $(DEP_LIBS) $(NIM_SRCS) gui/sdl_backend.nim gui/sdl_input.nim Makefile
+	@pkg-config --atleast-version=3.2.0 sdl3 || { echo 'qegui-sdl requires SDL 3.2 or later (pkg-config sdl3)' >&2; exit 1; }
+	$(echo) NIM $@
+	$(cmd)  $(NIM) c $(NIM_FLAGS) -d:qeSdl \
+		--nimcache:$(OBJS_DIR)/nimcache-sdl \
+		--passC:"-I$(DEPTH) $(SDL3_CFLAGS) $(FREETYPE_CFLAGS)" \
+		--passL:"$(OBJS_DIR)/libqe.a $(DEP_LIBS) $(LDFLAGS) $(LIBS) $(SDL3_LIBS) $(FREETYPE_LIBS)" \
 		-o:$@ gui/qemacs_gui.nim
 
 else
@@ -494,6 +506,13 @@ endif # ifneq(,$(TARGET))
 
 libqhtml: force
 	$(MAKE) -w -C libqhtml all
+
+# The child make creates the archive consumed by GUI linking. In a clean
+# parallel build, order the archive check after its producer.
+ifneq ($(filter libqhtml,$(TARGETLIBS)),)
+$(LIBQHTML): | libqhtml
+	@test -f $@
+endif
 
 #
 # Host utilities
@@ -680,7 +699,7 @@ clean:
 	rm -f qe-doc.aux qe-doc.info qe-doc.log qe-doc.pdf qe-doc.toc
 	rm -rf *.dSYM *.gch .objs* .tobjs* .xobjs* bin
 	rm -f *~ *.o *.a *.exe *_g *_debug TAGS gmon.out core *.exe.stackdump \
-           qe tqe tqe1 kmaptoqe ligtoqe html2png cptoqe jistoqe \
+           qe tqe tqe1 qegui qegui-sdl kmaptoqe ligtoqe html2png cptoqe jistoqe \
            fbftoqe fbffonts.c allmodules.txt basemodules.txt '.#'*[0-9] \
            *qe_asan *qe_msan *qe_ubsan
 
@@ -782,6 +801,7 @@ help:
 	@echo "  qe: build the terminal editor"
 	@echo "  tqe: build the tiny editor (no s7 Scheme)"
 	@echo "  qegui: build the experimental Raylib frontend (requires Nim, Raylib and FreeType)"
+	@echo "  qegui-sdl: build the parallel SDL3 frontend (requires Nim, SDL3 and FreeType)"
 	@echo "  libqe: build the embeddable static library (libqe.a)"
 	@echo "  s7-plugin: build the optional s7 plugin (requires plugin support to load)"
 	@echo "  install-s7-plugin: build and install the plugin into ~/.qe"

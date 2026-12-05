@@ -103,6 +103,23 @@ configuration, `make help` shows the current settings and build targets.
   Fcitx5 or IBus. If the launcher does not export `XMODIFIERS`, `qegui`
   derives it from a recognized `GTK_IM_MODULE` or `QT_IM_MODULE` setting.
 
+To try the parallel SDL3 frontend, install SDL **3.2 or later** (`pkg-config
+sdl3`), Nim and FreeType, then run:
+
+```sh
+make qegui-sdl
+./qegui-sdl path/to/file
+# Optionally force the native Wayland driver when testing on Linux:
+SDL_VIDEODRIVER=wayland ./qegui-sdl path/to/file
+```
+
+This does not replace `qegui` or change the desktop launcher. Both frontends
+use the same `~/.qe/init.scm`, font settings, editor and shell. SDL handles
+committed UTF-8 text separately from shortcut keys and shows composition
+at the caret; the input method still handles the candidate list. Set
+`QEGUI_SDL_DEBUG=1` to print the selected video driver. The X11 GUI tests
+can be rerun against it with `QE_GUI_TEST_BINARY=./qegui-sdl`.
+
 `qegui` does not flash the window on a bell. Use `M-[` to enlarge text,
 `M-]` to shrink it, or hold `Ctrl` while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command
 shortcut modifier plus `0` on macOS (left Option or right Command).

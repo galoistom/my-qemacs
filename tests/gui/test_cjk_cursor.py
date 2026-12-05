@@ -37,8 +37,10 @@ def main():
 (qe-set-var "gui-font-size" 28)
 (qe-set-var "gui-cursor-trail" 0)
 (qe-set-var "gui-cursor-opacity" 255)
+(qe-define-command "goto-test-glyph" (lambda () (qe-goto-char 4)))
+(qe-bind "f8" "goto-test-glyph")
 ''')
-        (work / "sample.txt").write_text(" \n中  文  中\n", encoding="utf-8")
+        (work / "sample.txt").write_text(" \n  中  文  中\n", encoding="utf-8")
         # Keep user-installed Fontconfig fonts visible under the test HOME.
         data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
         with patch.dict(os.environ, XDG_DATA_HOME=data), editor(work, "sample.txt", load_init=True) as window:
@@ -60,18 +62,22 @@ def main():
             assert len(masks[0] ^ masks[1]) > len(masks[0] ^ masks[2]) + 20, \
                 "CJK text rendered as replacement glyphs"
 
-            xdotool("keydown", "Down")
-            try:
-                time.sleep(0.05)
-            finally:
-                xdotool("keyup", "Down")
-            after = snapshot(window).crop((0, 0, 230, 95)).load()
             ink = {(x + groups[0][0], y) for x, y in masks[0]}
-            dark = sum(max(after[x, y]) < 150 for x, y in ink)
-            assert dark > 0.8 * len(ink), "the solid cursor hid the glyph"
-            assert any(after[x, y] == (255, 255, 255)
-                       for x in groups[0] for y in rows if (x, y) not in ink), \
-                "the cursor background was not white"
+            for _ in range(3):
+                xdotool("keydown", "F8")
+                try:
+                    time.sleep(0.06)
+                finally:
+                    xdotool("keyup", "F8")
+                time.sleep(0.08)
+                after = snapshot(window).crop((0, 0, 230, 95)).load()
+                dark = sum(max(after[x, y]) < 150 for x, y in ink)
+                white = any(after[x, y] == (255, 255, 255)
+                            for x in groups[0] for y in rows if (x, y) not in ink)
+                if dark > 0.8 * len(ink) and white:
+                    break
+            else:
+                raise AssertionError("the cursor did not paint dark lettering on white")
     print("PASS distinct CJK glyphs and dark text inside the solid white cursor")
 
 

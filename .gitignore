@@ -52,3 +52,4 @@ TAGS
 cflags.mk
 *~
 qegui
+qegui-sdl

@@ -1,7 +1,7 @@
 ## FreeType glyph rasterization for the Raylib frontend. No font dependency
 ## is added to the terminal editor or the embedded QEmacs library.
 import std/[math, tables]
-import raylib_ffi
+import backend
 
 {.pragma: ft, header: "freetype/freetype.h".}
 

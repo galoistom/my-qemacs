@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[2]
+GUI = Path(os.environ.get("QE_GUI_TEST_BINARY", ROOT / "qegui")).resolve()
 RED = (250, 20, 35)
 BLUE = (20, 55, 245)
 GREEN = (30, 220, 70)
@@ -70,7 +71,7 @@ def inspect_png(frame):
 def editor(work, *args, load_init=False):
     env = {**os.environ, "HOME": str(work)}
     options = [] if load_init else ["-q"]
-    with subprocess.Popen((str(ROOT / "qegui"), *options, *args), cwd=work, env=env,
+    with subprocess.Popen((str(GUI), *options, *args), cwd=work, env=env,
                           stdout=subprocess.DEVNULL) as proc:
         try:
             window = xdotool("search", "--sync", "--onlyvisible", "--pid", str(proc.pid),

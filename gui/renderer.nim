@@ -1,12 +1,15 @@
 import std/[os, math, tables]
 when defined(linux):
   import std/[osproc, strutils]
-import raylib_ffi, qe_ffi, font_raster, cursor_trail
+when defined(qeSdl):
+  import std/unicode
+import backend, qe_ffi, font_raster, cursor_trail
 
 const
   DraculaBg = RlColor(r: 0x28'u8, g: 0x2a'u8, b: 0x36'u8, a: 255'u8)
   EditorClear = RlColor(r: DraculaBg.r, g: DraculaBg.g, b: DraculaBg.b, a: 0)
-  CursorFragmentShader = """#version 330
+when not defined(qeSdl):
+  const CursorFragmentShader = """#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
 uniform sampler2D texture0;
@@ -29,7 +32,13 @@ type
     rtValid*: bool
     inTextureMode*: bool
     writingInk: bool
-    cursorShader: RlShader
+    when defined(qeSdl):
+      preedit*: string
+      preeditCursor*: cint
+      preeditFont: RasterFont
+      preeditSize: cint
+    else:
+      cursorShader: RlShader
     needsRedraw*: bool
 
     renderW*, renderH*: cint
@@ -186,19 +195,25 @@ proc applyScissorInTexture(r: var GuiRenderer) =
     var y2 = min(r.renderH, r.clipY + r.clipH)
     var w = max(0.cint, x2 - x)
     var h = max(0.cint, y2 - y)
-    rlEnableScissorTest()
-    # OpenGL FBO scissor origin is bottom-left
-    rlScissor(x, r.renderH - (y + h), w, h)
+    when defined(qeSdl):
+      setScissorSdl(x, y, w, h)
+    else:
+      rlEnableScissorTest()
+      # OpenGL FBO scissor origin is bottom-left.
+      rlScissor(x, r.renderH - (y + h), w, h)
   else:
     rlDisableScissorTest()
 
 proc setInkBlend(writingInk: bool) =
   # RGB remains normally composited. Alpha in the editor FBO instead tracks
   # text coverage, so the cursor can recolor glyphs without guessing the theme.
-  rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA,
-    (if writingInk: RL_ONE else: RL_ZERO),
-    (if writingInk: RL_ONE_MINUS_SRC_ALPHA else: RL_ZERO), RL_FUNC_ADD, RL_FUNC_ADD)
-  rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE)
+  when defined(qeSdl):
+    setInkBlendSdl(writingInk)
+  else:
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA,
+      (if writingInk: RL_ONE else: RL_ZERO),
+      (if writingInk: RL_ONE_MINUS_SRC_ALPHA else: RL_ZERO), RL_FUNC_ADD, RL_FUNC_ADD)
+    rlSetBlendMode(RL_BLEND_CUSTOM_SEPARATE)
 
 proc ensureTextureMode*(r: var GuiRenderer, writingInk = false) =
   if not r.rtValid:
@@ -216,7 +231,8 @@ proc endTextureModeIfActive*(r: var GuiRenderer) =
   if r.inTextureMode:
     rlDrawRenderBatchActive()
     rlDisableScissorTest()
-    rlSetBlendMode(RL_BLEND_ALPHA)
+    when not defined(qeSdl):
+      rlSetBlendMode(RL_BLEND_ALPHA)
     endTextureMode()
     r.inTextureMode = false
 
@@ -259,6 +275,9 @@ proc syncFontSettings*(r: var GuiRenderer, qs: ptr QEmacsState) =
   if facesChanged:
     r.fontRevision = revision
     r.findEditorFonts()
+    when defined(qeSdl):
+      r.preeditFont.closeRasterFont()
+      r.preeditSize = 0
   r.fontSize = size
   let scaleChanged = r.updateFontScale()
   if scaleChanged or facesChanged:
@@ -279,25 +298,39 @@ proc cbInit(userData: pointer, outW, outH: ptr cint): cint {.cdecl.} =
   let rw = getRenderWidth()
   let rh = getRenderHeight()
   r[].recreateRenderTexture(rw, rh)
-  if r.rtValid:
-    let shader = loadShaderFromMemory(nil, CursorFragmentShader)
-    if shader.id != rlGetShaderIdDefault():
-      r.cursorShader = shader
+  when not defined(qeSdl):
+    if r.rtValid:
+      let shader = loadShaderFromMemory(nil, CursorFragmentShader)
+      if shader.id != rlGetShaderIdDefault():
+        r.cursorShader = shader
   outW[] = rw
   outH[] = rh
   r.lastInputTime = getTime()
   return if r.rtValid: 0.cint else: -1.cint
 
-proc cbClose(userData: pointer) {.cdecl.} =
-  let r = cast[ptr GuiRenderer](userData)
-  r[].endTextureModeIfActive()
+proc dropPictures(r: var GuiRenderer) =
   for texture in r.pictures.values:
     if texture.id != 0:
       unloadTexture(texture)
   r.pictures.clear()
-  if r.cursorShader.id != 0:
-    unloadShader(r.cursorShader)
-    r.cursorShader = RlShader()
+
+when defined(qeSdl):
+  proc resetSdlCaches*(r: var GuiRenderer) =
+    r.endTextureModeIfActive()
+    r.dropPictures()
+    r.preeditFont.closeRasterFont()
+    r.preeditSize = 0
+
+proc cbClose(userData: pointer) {.cdecl.} =
+  let r = cast[ptr GuiRenderer](userData)
+  r[].endTextureModeIfActive()
+  r[].dropPictures()
+  when defined(qeSdl):
+    r.preeditFont.closeRasterFont()
+  else:
+    if r.cursorShader.id != 0:
+      unloadShader(r.cursorShader)
+      r.cursorShader = RlShader()
   if r.rtValid:
     unloadRenderTexture(r.rt)
     r.rtValid = false
@@ -463,6 +496,8 @@ proc cbCursorAt(userData: pointer, x, y, w, h: cint) {.cdecl.} =
   r.cursorY = y
   r.cursorW = cw
   r.cursorH = ch
+  when defined(qeSdl):
+    setImeArea(cx, y, cw, ch)
   r.cursorVisible = true
   r.needsRedraw = true
 
@@ -561,17 +596,62 @@ proc drawTrail(r: GuiRenderer, q: TrailQuad, scale: float32, alpha: uint8) =
 
 proc drawCursorFill(r: GuiRenderer, x, y, w, h: cint, opacity: uint8) =
   let tint = RlColor(r: 255, g: 255, b: 255, a: opacity)
-  if opacity < 255 or not r.rtValid or r.cursorShader.id == 0:
-    # An intermediate blend between light original ink and dark recolored
-    # ink can erase contrast; leave the original ink under translucent fills.
-    drawRectangle(x, y, w, h, tint)
-    return
-  let src = RlRectangle(x: cfloat(r.cursorX), y: cfloat(r.renderH - r.cursorY - r.cursorH),
-                        width: cfloat(r.cursorW), height: -cfloat(r.cursorH))
   let dst = RlRectangle(x: cfloat(x), y: cfloat(y), width: cfloat(w), height: cfloat(h))
-  beginShaderMode(r.cursorShader)
-  drawTexturePro(r.rt.texture, src, dst, RlVector2(), 0.0f, tint)
-  endShaderMode()
+  when defined(qeSdl):
+    if opacity == 255 and r.rtValid and canDrawCursorInkSdl():
+      let src = RlRectangle(x: cfloat(r.cursorX), y: cfloat(r.cursorY),
+                            width: cfloat(r.cursorW), height: cfloat(r.cursorH))
+      drawRectangle(x, y, w, h, tint)
+      drawCursorInkSdl(r.rt.texture, src, dst)
+    else:
+      let fill = if opacity == 255: 155'u8 else: opacity
+      drawRectangle(x, y, w, h, RlColor(r: 255, g: 255, b: 255, a: fill))
+      if opacity == 255:
+        drawRectangleLines(x, y, w, h, tint)
+  else:
+    if opacity < 255 or not r.rtValid or r.cursorShader.id == 0:
+      # An intermediate blend between light original ink and dark recolored
+      # ink can erase contrast; leave the original ink under translucent fills.
+      drawRectangle(x, y, w, h, tint)
+      return
+    let src = RlRectangle(x: cfloat(r.cursorX), y: cfloat(r.renderH - r.cursorY - r.cursorH),
+                          width: cfloat(r.cursorW), height: -cfloat(r.cursorH))
+    beginShaderMode(r.cursorShader)
+    drawTexturePro(r.rt.texture, src, dst, RlVector2(), 0.0f, tint)
+    endShaderMode()
+
+when defined(qeSdl):
+  proc drawPreedit(r: var GuiRenderer) =
+    if r.preedit.len == 0 or not r.cursorVisible or not isWindowFocused():
+      return
+    let size = max(8.cint, cint(round(cfloat(r.fontSize) * r.dpiScale)))
+    if r.preeditSize != size:
+      r.preeditFont.closeRasterFont()
+      r.preeditSize = size
+      discard r.preeditFont.openRasterFont(r.fontPathRegular, r.fontPathRegular,
+                                            r.fontPathIcons, r.cjkFont, size)
+    if r.preeditFont.ascent == 0:
+      return
+    var width, cursorOffset: cfloat
+    var count = 0
+    let text = r.preedit.toRunes()
+    for rune in text:
+      let advance = r.preeditFont.advance(uint32(rune))
+      width += advance
+      if count < r.preeditCursor: cursorOffset += advance
+      inc count
+    let height = r.preeditFont.ascent + r.preeditFont.descent
+    let x = max(0.cint, min(r.cursorX, r.renderW - cint(ceil(width)) - 4))
+    let y = max(0.cint, min(r.cursorY, r.renderH - height))
+    let ink = RlColor(r: 255, g: 255, b: 255, a: 255)
+    drawRectangle(x, y, cint(ceil(width)) + 4, height, DraculaBg)
+    drawRectangle(x, y + height - 1, cint(ceil(width)) + 4, 1, ink)
+    var pen = cfloat(x + 2)
+    for rune in text:
+      r.preeditFont.drawGlyph(uint32(rune), pen, cfloat(y + r.preeditFont.ascent), ink)
+      pen += r.preeditFont.advance(uint32(rune))
+    if r.preeditCursor >= 0:
+      drawRectangle(x + 2 + cint(round(cursorOffset)), y + 2, 1, max(1.cint, height - 4), ink)
 
 proc presentFrame*(r: var GuiRenderer) =
   r.endTextureModeIfActive()
@@ -586,7 +666,7 @@ proc presentFrame*(r: var GuiRenderer) =
     let src = RlRectangle(
       x: 0.0f, y: 0.0f,
       width: cfloat(r.rt.texture.width),
-      height: -cfloat(r.rt.texture.height)
+      height: (when defined(qeSdl): cfloat(r.rt.texture.height) else: -cfloat(r.rt.texture.height))
     )
     let dst = RlRectangle(
       x: 0.0f, y: 0.0f,
@@ -595,15 +675,19 @@ proc presentFrame*(r: var GuiRenderer) =
     )
     # The editor frame is already composited over its own background.
     # Copy it as-is rather than blending semi-transparent pixels a second time.
-    rlDrawRenderBatchActive()
-    rlDisableColorBlend()
-    drawTexturePro(r.rt.texture, src, dst, RlVector2(x: 0.0f, y: 0.0f), 0.0f,
-                   RlColor(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8))
-    rlDrawRenderBatchActive()
-    rlEnableColorBlend()
+    when defined(qeSdl):
+      copyFrameSdl(r.rt.texture, src, dst)
+    else:
+      rlDrawRenderBatchActive()
+      rlDisableColorBlend()
+      drawTexturePro(r.rt.texture, src, dst, RlVector2(x: 0.0f, y: 0.0f), 0.0f,
+                     RlColor(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8))
+      rlDrawRenderBatchActive()
+      rlEnableColorBlend()
 
   if r.cursorVisible:
-    let scale = if r.dpiScale > 0.0f: r.dpiScale else: 1.0f
+    let scale = when defined(qeSdl): 1.0f
+                else: (if r.dpiScale > 0.0f: r.dpiScale else: 1.0f)
     let cx = cint(round(cfloat(r.cursorX) / scale))
     let cy = cint(round(cfloat(r.cursorY) / scale))
     let cw = max(2.cint, cint(round(cfloat(r.cursorW) / scale)))
@@ -629,5 +713,7 @@ proc presentFrame*(r: var GuiRenderer) =
     else:
       drawRectangleLines(cx, cy, cw, ch, RlColor(r: 255, g: 255, b: 255, a: 155))
 
+  when defined(qeSdl):
+    r.drawPreedit()
   endDrawing()
   r.needsRedraw = false
