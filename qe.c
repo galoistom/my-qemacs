@@ -7268,13 +7268,16 @@ static void qe_key_process(QEmacsState *qs, int key)
         return;
     }
 
-    c->keys[c->nb_keys++] = key;
     s = qs->active_window;
     if (s == NULL) {
         s = qs->active_window = qs->first_window;
         if (s == NULL)
             return;
     }
+    if (!c->nb_keys && !c->has_arg && !c->describe_key
+    &&  s->mode && s->mode->filter_key && s->mode->filter_key(s, key))
+        return;
+    c->keys[c->nb_keys++] = key;
     put_status(s, "&");     /* Erase pending keystrokes and message */
     put_status(s, "&|");    /* Erase diag message */
 
@@ -11642,7 +11645,8 @@ static int check_mouse_event(EditState *e, QEEvent *ev) {
                 /* TODO: should re-enable interactive shell behavior
                  * if mouse_goto sets the point to the end of buffer
                  */
-                if (!qs->key_ctx.grab_key_cb) {
+                if (!qs->key_ctx.grab_key_cb
+                &&  !(e->mode->filter_key && e->mode->filter_key(e, KEY_NONE))) {
                     /* TODO: virtualize mouse events to shell process */
                     e->interactive = 0;
                 }
@@ -13313,7 +13317,13 @@ static void qe_load_all_modules(QEmacsState *qs)
             continue;
         }
 
-        /* all is OK: we can init the module now */
+        const unsigned int *abi = dlsym(h, "__qe_module_abi");
+        if (!abi || *abi != QE_MODULE_ABI) {
+            dlclose(h);
+            qe_put_error(qs, "Incompatible QEmacs module '%s'; rebuild it", filename);
+            continue;
+        }
+
         (*init_func)(qs);
     }
     find_file_close(&ffst);

@@ -664,13 +664,15 @@ QEProperty *eb_find_property(EditBuffer *b, int offset, int offset2, int type, Q
 void eb_add_tag(EditBuffer *b, int offset, const char *s);
 void eb_delete_properties(EditBuffer *b, int offset, int offset2, int mask);
 
-/* qe module handling */
+/* qe module handling; increment when exposed structure layouts change. */
+#define QE_MODULE_ABI 1u
 
 #ifdef QE_MODULE
 
 /* dynamic module case */
 
 #define qe_module_init(fn) \
+        const unsigned int __qe_module_abi = QE_MODULE_ABI; \
         int __qe_module_init(QEmacsState *qs) { return fn(qs); }
 
 #define qe_module_exit(fn) \
@@ -924,6 +926,8 @@ struct ModeDef {
     void (*mouse_goto)(EditState *s, int x, int y, QEEvent *ev);
 
     /* Functions to insert and delete contents: */
+    /* Consume an unprefixed key before bindings; KEY_NONE queries raw input mode. */
+    int (*filter_key)(EditState *s, int key);
     void (*write_char)(EditState *s, int c);
     void (*delete_bytes)(EditState *s, int offset, int size);
 

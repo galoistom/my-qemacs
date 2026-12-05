@@ -1387,23 +1387,27 @@ static void shell_display_hook(EditState *e)
     }
 }
 
-static void shell_key(QEmacsState *qs, void *opaque, int key)
+static int shell_filter_key(EditState *e, int key)
 {
-    ShellState *s = opaque;
+    ShellState *s = shell_get_state(e, 0);
     char buf[10];
     const char *p;
-    int len;
+    int len, prev_key;
 
-    if (!s || s->base.mode != &shell_mode)
-        return;
+    if (!s || !e->interactive || !s->grab_keys)
+        return 0;
+    if (key == KEY_NONE)
+        return 1;
 
-    if (key == KEY_CTRL('o') && s->last_key_grabbed == KEY_CTRL(' ')) {
-        qe_ungrab_keys(qs);
-        qe_unget_key(qs, key);
-        s->last_key_grabbed = key;
-        return;
-    }
+    prev_key = s->last_key_grabbed;
     s->last_key_grabbed = key;
+    /* Keep editor prefixes and the command prompt usable in terminal apps.
+       In particular, C-c C-c reaches the shell-intr binding, not the PTY
+       twice and not on the first C-c. */
+    if (key == KEY_CTRL('j') || key == KEY_CTRL('c') || key == KEY_META('x')
+    ||  key == KEY_QUIT || key == KEY_CLOSE || key == KEY_EXIT
+    ||  (key == KEY_CTRL('o') && prev_key == KEY_CTRL(' ')))
+        return 0;
     p = buf;
     len = -1;
     switch (key) {
@@ -1439,22 +1443,21 @@ static void shell_key(QEmacsState *qs, void *opaque, int key)
     case KEY_F19:       p = s->kf19;  break;
     case KEY_F20:       p = s->kf20;  break;
     default:
-        if (key < 256) {
-            buf[0] = key;
-            len = 1;
-        } else
         if (key >= KEY_META(0) && key <= KEY_META(255)) {
             buf[0] = '\033';
-            buf[1] = key;
+            buf[1] = key - KEY_META(0);
             len = 2;
+        } else
+        if (key >= 0 && key <= 0x10ffff && !KEY_IS_SPECIAL(key)) {
+            len = eb_encode_char32(e->b, buf, key);
         } else {
             p = NULL;
         }
         break;
     }
-    if (p) {
+    if (p)
         qe_term_write(s, p, len);
-    }
+    return 1;
 }
 
 static unsigned char const sco_color[16] = {
@@ -2365,9 +2368,9 @@ static void qe_term_emulate(ShellState *s, int c)
                 case 1049:  /* Save cursor as in DECSC and use Alternate
                        Screen Buffer, clearing it first. */
                     if (s->pid >= 0 && (s->shell_flags & SF_INTERACTIVE)) {
-                        /* only grab keys in live interactive qe_term buffers */
+                        /* Only route raw keys to live interactive terminals. */
                         s->grab_keys = 1;
-                        qe_grab_keys(s->base.qs, shell_key, s);
+                        s->last_key_grabbed = -1;
                         /* Should also clear screen */
                     }
                     if (!s->use_alternate_screen) {
@@ -2451,11 +2454,7 @@ static void qe_term_emulate(ShellState *s, int c)
                 case 1048:  /* Restore cursor as in DECRC. */
                 case 1049:  /* Use Normal Screen Buffer and restore cursor
                        as in DECRC. */
-                    if (s->shell_flags & SF_INTERACTIVE) {
-                        if (s->base.qs->key_ctx.grab_key_opaque == s)
-                            qe_ungrab_keys(s->base.qs);
-                        s->grab_keys = 0;
-                    }
+                    s->grab_keys = 0;
                     if (s->use_alternate_screen) {
                         // XXX: this will actually go to row s->rows-1
                         qe_term_goto_xy(s, 0, s->rows, 0);
@@ -2665,8 +2664,6 @@ static void shell_mode_free(EditBuffer *b, void *state)
     if (s == NULL)
         return;
 
-    if (b->qs->key_ctx.grab_key_opaque == s)
-        qe_ungrab_keys(b->qs);
     eb_free_callback(b, eb_offset_callback, &s->cur_offset);
     eb_free_callback(b, eb_offset_callback, &s->cur_prompt);
     eb_free_callback(b, eb_offset_callback, &s->alternate_screen_top);
@@ -2723,8 +2720,6 @@ static void shell_pid_cb(void *opaque, int status)
 
     /* remove shell input mode */
     s->grab_keys = 0;
-    if (qs->key_ctx.grab_key_opaque == s)
-        qe_ungrab_keys(qs);
     for (e = qs->first_window; e != NULL; e = e->next_window) {
         if (e->b == b)
             e->interactive = 0;
@@ -3748,8 +3743,6 @@ static void do_shell_toggle_input(EditState *e)
                 e->b->flags &= ~BF_READONLY;
                 e->interactive = 1;
                 e->offset = s->cur_offset;
-                if (s->grab_keys)
-                    qe_grab_keys(s->base.qs, shell_key, s);
                 if (qs->shell_buffer_read_only) {
                     for (e1 = qs->first_window; e1 != NULL; e1 = e1->next_window) {
                         if (e1->b == e->b) {
@@ -4980,6 +4973,7 @@ static int shell_init(QEmacsState *qs)
     shell_mode.move_eol = shell_move_eol;
     shell_mode.move_bof = shell_move_bof;
     shell_mode.move_eof = shell_move_eof;
+    shell_mode.filter_key = shell_filter_key;
     shell_mode.write_char = shell_write_char;
     shell_mode.delete_bytes = shell_delete_bytes;
     shell_mode.get_default_path = shell_get_default_path;
