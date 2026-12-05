@@ -2,6 +2,16 @@ import std/os
 import raylib_ffi, qe_ffi, renderer, keymap
 
 proc main() =
+  when defined(linux):
+    # An XWayland launch can inherit the toolkit IM setting but not its XIM
+    # equivalent. GLFW reads XMODIFIERS while creating the window.
+    if not existsEnv("XMODIFIERS"):
+      for module in [getEnv("GTK_IM_MODULE"), getEnv("QT_IM_MODULE")]:
+        case module
+        of "fcitx", "fcitx5": putEnv("XMODIFIERS", "@im=fcitx")
+        of "ibus": putEnv("XMODIFIERS", "@im=ibus")
+        else: continue
+        break
   setTraceLogLevel(LOG_WARNING)
   setConfigFlags(FLAG_WINDOW_RESIZABLE or FLAG_WINDOW_HIGHDPI or FLAG_VSYNC_HINT)
   initWindow(1280, 800, "QEmacs (Raylib + Nim)")

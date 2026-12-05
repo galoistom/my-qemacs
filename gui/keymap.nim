@@ -169,12 +169,15 @@ proc processInputs*(qs: ptr QEmacsState, r: var GuiRenderer): bool =
   for k in RepeatableExtraKeys:
     checkRepeat(k)
 
-  # 3. Drain character queue; only forward plain text when no command/meta/ctrl modifiers are held
+  # 3. Raylib queues committed Unicode separately from physical keys. A
+  # modifier sampled now can belong to a later key, not to an IME commit.
+  # Keep the ASCII guard for shortcuts synthesized above, but never drop a
+  # non-ASCII text event (CJK, dead keys, etc.) based on that later state.
   while true:
     let ch = getCharPressed()
     if ch == 0:
       break
-    if not ctrlDown and not metaDown and not cmdDown:
+    if ch >= 0x80 or (not ctrlDown and not metaDown and not cmdDown):
       qe_embed_send_char(qs, uint32(ch), 0)
       hadInput = true
 

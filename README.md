@@ -99,6 +99,9 @@ configuration, `make help` shows the current settings and build targets.
   (requires Pillow, ImageMagick and xdotool). Use
   `python3 tests/gui/test_cjk_cursor.py` (requires s7 and an installed
   Chinese font) to check fallback and text inside a solid white cursor.
+  For Chinese input on Linux/XWayland, select a Chinese input method in
+  Fcitx5 or IBus. If the launcher does not export `XMODIFIERS`, `qegui`
+  derives it from a recognized `GTK_IM_MODULE` or `QT_IM_MODULE` setting.
 
 `qegui` does not flash the window on a bell. Use `M-[` to enlarge text,
 `M-]` to shrink it, or hold `Ctrl` while scrolling up or down. Reset with `Ctrl+0` on Linux or the Command
