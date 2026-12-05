@@ -520,6 +520,21 @@ void qe_embed_refresh(QEmacsState *qs)
     qe_handle_event(qs, ev);
 }
 
+void qe_embed_check_active_file(QEmacsState *qs, int focus_gained)
+{
+    EditState *s = qs ? qs->active_window : NULL;
+    int result;
+
+    if (!s || !s->b || !s->b->filename[0] || (s->flags & (WF_MINIBUF | WF_POPUP))
+    ||  qs->key_ctx.grab_key_cb || qs->key_ctx.nb_keys)
+        return;
+    if (s->b->modified && !focus_gained)
+        return;
+    result = qe_check_buffer_file(s->b, s->b->modified ? CBF_CHECK : CBF_AUTO_RELOAD);
+    if (result == CBF_RELOADED || result == CBF_PROMPT || result == CBF_SAME_CONTENTS)
+        qe_display(qs);
+}
+
 void qe_embed_invalidate_fonts(QEmacsState *qs)
 {
     if (qs && qs->screen)

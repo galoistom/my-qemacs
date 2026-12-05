@@ -126,6 +126,8 @@ int qe_embed_poll(QEmacsState *qs, int max_delay_ms);
 int qe_embed_should_exit(QEmacsState *qs);
 void qe_embed_resize(QEmacsState *qs, int width, int height);
 void qe_embed_refresh(QEmacsState *qs);
+/* Reload a clean active file; on focus regain also check dirty files for conflicts. */
+void qe_embed_check_active_file(QEmacsState *qs, int focus_gained);
 /* Call before resizing or refreshing when frontend font metrics change. */
 void qe_embed_invalidate_fonts(QEmacsState *qs);
 /* Logical size before DPI scaling; zero zoom steps restores the base size. */

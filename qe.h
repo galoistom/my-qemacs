@@ -480,6 +480,9 @@ struct EditBuffer {
     int file_ignore;         /* disable qe_check_buffer_file */
     mode_t file_mode;        /* unix file mode */
     time_t file_mtime;       /* file last modification time */
+    long file_mtime_nsec;    /* subsecond part, where available */
+    dev_t file_device;
+    ino_t file_inode;
     off_t file_size;         /* file size at load time */
     unsigned int file_load_count; /* successful loads, including reloads */
     const char name[MAX_BUFFERNAME_SIZE];     /* buffer name */
@@ -1566,6 +1569,7 @@ enum {
     CBF_SAME_CONTENTS,      // same contents (time updated)
     CBF_APPENDED,           // file data was appended
     CBF_PROMPT,
+    CBF_RELOADED,
     //CBF_ABORT,            // abort command
     //CBF_IGNORE,           // file modifications ignored
     //CBF_UPDATED,          // buffer contents updated
@@ -1575,8 +1579,30 @@ enum {            // check_buffer_file mode values
     CBF_CHECK,
     CBF_MODIFY,
     CBF_SAVE,
+    CBF_AUTO_RELOAD,
 };
 int qe_check_buffer_file(EditBuffer *b, int mode);
+
+static inline long qe_stat_mtime_nsec(const struct stat *st)
+{
+#if defined(__APPLE__)
+    return st->st_mtimespec.tv_nsec;
+#elif defined(__linux__)
+    return st->st_mtim.tv_nsec;
+#else
+    (void)st;
+    return 0;
+#endif
+}
+
+static inline void qe_set_buffer_file_stat(EditBuffer *b, const struct stat *st)
+{
+    b->file_mtime = st->st_mtime;
+    b->file_mtime_nsec = qe_stat_mtime_nsec(st);
+    b->file_device = st->st_dev;
+    b->file_inode = st->st_ino;
+    b->file_size = st->st_size;
+}
 
 /* config file support */
 void do_load_config_file(EditState *e, const char *file);

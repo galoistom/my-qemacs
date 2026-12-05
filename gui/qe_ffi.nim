@@ -94,6 +94,7 @@ proc qe_embed_poll*(qs: ptr QEmacsState, maxDelayMs: cint): cint {.importc, qeIm
 proc qe_embed_should_exit*(qs: ptr QEmacsState): cint {.importc, qeImport.}
 proc qe_embed_resize*(qs: ptr QEmacsState, width, height: cint) {.importc, qeImport.}
 proc qe_embed_refresh*(qs: ptr QEmacsState) {.importc, qeImport.}
+proc qe_embed_check_active_file*(qs: ptr QEmacsState, focusGained: cint) {.importc, qeImport.}
 proc qe_embed_invalidate_fonts*(qs: ptr QEmacsState) {.importc, qeImport.}
 proc qe_embed_font_size*(): cint {.importc, qeImport.}
 proc qe_embed_zoom_font*(steps: cint) {.importc, qeImport.}

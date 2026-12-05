@@ -42,6 +42,7 @@ proc main() =
   gRenderer.presentFrame()
 
   var prevFocused = isWindowFocused()
+  var nextFileCheck = getTime() + 0.5
   var closePrompted = false
   while qe_embed_should_exit(qs) == 0:
     if windowShouldClose():
@@ -68,12 +69,19 @@ proc main() =
         qe_embed_refresh(qs)
 
     let focused = isWindowFocused()
+    let now = getTime()
+    let focusGained = focused and not prevFocused
     if focused != prevFocused:
       prevFocused = focused
-      gRenderer.lastInputTime = getTime()
+      gRenderer.lastInputTime = now
       gRenderer.needsRedraw = true
 
+    # Do not let an already queued 'y' answer a new file-conflict prompt.
     discard processInputs(qs, gRenderer)
+
+    if focused and (focusGained or now >= nextFileCheck) and qe_embed_should_exit(qs) == 0:
+      qe_embed_check_active_file(qs, cint(focusGained))
+      nextFileCheck = now + 0.5
 
     # Poll QEmacs timers, bottom halves, and PTY/process I/O (M-x shell, etc.)
     discard qe_embed_poll(qs, 0)

@@ -2807,6 +2807,62 @@ void do_exchange_point_and_mark(EditState *s)
     s->offset = tmp;
 }
 
+static int same_file_version(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino
+        && a->st_size == b->st_size && a->st_mtime == b->st_mtime
+        && qe_stat_mtime_nsec(a) == qe_stat_mtime_nsec(b);
+}
+
+static int reload_raw_buffer(EditState *s, EditBuffer *b)
+{
+    struct stat before, after, path;
+    unsigned char *data = NULL;
+    FILE *f = NULL;
+    int fd, size, ret = -1, flags = O_RDONLY;
+#ifdef O_NONBLOCK
+    flags |= O_NONBLOCK;
+#endif
+    int read_only = b->flags & BF_READONLY;
+
+    /* Stage the new contents before touching the buffer or its undo log. */
+    fd = open(b->filename, flags);
+    if (fd < 0)
+        goto done;
+    f = fdopen(fd, "rb");
+    if (!f) {
+        close(fd);
+        goto done;
+    }
+    if (fstat(fd, &before) < 0 || !S_ISREG(before.st_mode)
+    ||  before.st_size < 0 || before.st_size > b->qs->max_load_size)
+        goto done;
+    size = (int)before.st_size;
+    data = qe_malloc_array(unsigned char, size ? size : 1);
+    if (!data || fread(data, 1, size, f) != (size_t)size || ferror(f)
+    ||  fstat(fd, &after) < 0 || !same_file_version(&before, &after)
+    ||  stat(b->filename, &path) < 0 || !same_file_version(&after, &path))
+        goto done;
+
+    b->file_ignore++;
+    b->flags &= ~BF_READONLY;
+    eb_replace(b, 0, b->total_size, data, size);
+    b->flags |= read_only;
+    b->file_ignore--;
+    b->modified = 0;
+    qe_set_buffer_file_stat(b, &after);
+    b->file_load_count++;
+    ret = size;
+
+ done:
+    if (f)
+        fclose(f);
+    qe_free(&data);
+    if (ret < 0)
+        put_error(s, "Could not reload '%s'; buffer kept", b->filename);
+    return ret;
+}
+
 static int reload_buffer(EditState *s, EditBuffer *b, int reload)
 {
     FILE *f, *f1 = NULL;
@@ -2816,6 +2872,9 @@ static int reload_buffer(EditState *s, EditBuffer *b, int reload)
     /* if no file associated, cannot do anything */
     if (b->filename[0] == '\0')
         return 0;
+
+    if (reload && b->data_type == &raw_data_type)
+        return reload_raw_buffer(s, b);
 
     if (!f1 && b->data_type == &raw_data_type) {
         if (stat(b->filename, &st) < 0 || !S_ISREG(st.st_mode))
@@ -2862,10 +2921,8 @@ static int reload_buffer(EditState *s, EditBuffer *b, int reload)
         }
         return -1;
     } else {
-        if (!stat(b->filename, &st)) {
-            b->file_mtime = st.st_mtime;
-            b->file_size = st.st_size;
-        }
+        if (!stat(b->filename, &st))
+            qe_set_buffer_file_stat(b, &st);
         b->file_load_count++;
         return ret;
     }
@@ -10536,7 +10593,9 @@ int qe_check_buffer_file(EditBuffer *b, int mode)
     if (stat(b->filename, &st) < 0 || !S_ISREG(st.st_mode))
         return CBF_NO_ACCESS;
 
-    if (st.st_mtime == b->file_mtime && st.st_size == b->file_size)
+    if (st.st_mtime == b->file_mtime && st.st_size == b->file_size
+    &&  qe_stat_mtime_nsec(&st) == b->file_mtime_nsec
+    &&  st.st_dev == b->file_device && st.st_ino == b->file_inode)
         return CBF_SAME;
 
     if (st.st_size >= b->file_size) {
@@ -10546,15 +10605,19 @@ int qe_check_buffer_file(EditBuffer *b, int mode)
             return CBF_OPEN_FAILED;
         for (;;) {
             size1 = fread(buf1, 1, sizeof(buf1), fp);
+            if (ferror(fp)) {
+                fclose(fp);
+                return CBF_OPEN_FAILED;
+            }
             if (size1 == 0) {
                 if (pos == b->total_size) {
                     // file contents identical
                     fclose(fp);
-                    b->file_mtime = st.st_mtime;
-                    b->file_size = st.st_size;
+                    qe_set_buffer_file_stat(b, &st);
                     put_status(qs->active_window, "File time updated");
                     return CBF_SAME_CONTENTS;
                 }
+                break;
             }
             size2 = eb_read(b, pos, buf2, size1);
             if (!memcmp(buf1, buf2, size2)) {
@@ -10563,7 +10626,7 @@ int qe_check_buffer_file(EditBuffer *b, int mode)
                     continue;
                 }
                 // file has extra data
-                if (mode == CBF_CHECK && pos + size2 == b->total_size) {
+                if (mode == CBF_CHECK && !b->modified && pos + size2 == b->total_size) {
                     int saved = b->save_log;
                     b->save_log = 0;
                     b->file_ignore++;
@@ -10580,8 +10643,7 @@ int qe_check_buffer_file(EditBuffer *b, int mode)
                     b->modified = 0;
                     b->file_ignore--;
                     b->save_log = saved;
-                    b->file_mtime = st.st_mtime;
-                    b->file_size = st.st_size;
+                    qe_set_buffer_file_stat(b, &st);
                     put_status(qs->active_window, "File data was appended");
                     return CBF_APPENDED;
                 }
@@ -10593,6 +10655,21 @@ int qe_check_buffer_file(EditBuffer *b, int mode)
         }
         fclose(fp);
     }
+    if (mode == CBF_AUTO_RELOAD) {
+        EditState *s = qs->active_window;
+        int line, col;
+
+        if (b->modified || b->data_type != &raw_data_type || !s || s->b != b)
+            return CBF_SAME;
+        eb_get_pos(b, &line, &col, s->offset);
+        if (reload_buffer(s, b, TRUE) < 0)
+            return CBF_OPEN_FAILED;
+        s->offset = eb_goto_pos(b, line, col);
+        qs->complete_refresh = 1;
+        put_status(s, "Reloaded %s", b->filename);
+        return CBF_RELOADED;
+    }
+
     // file contents differs
     qe_stop_macro(qs);
 

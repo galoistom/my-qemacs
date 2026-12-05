@@ -159,8 +159,16 @@ insertion point while the thick 4-corner trail catches up exponentially.
 `M-x eval-buffer` evaluates `.scm` buffers with s7. Use `M-x s7-eval-region`
 to re-evaluate just the lines that changed instead of re-running the whole init.
 
+While `qegui` is focused, it checks the active file for disk changes about
+twice a second and reloads it if the buffer has no unsaved edits. When you
+return focus to a modified buffer, a conflicting disk change is offered for
+review instead of overwriting your edits.
+
 `M-x shell` closes its buffer and returns to the previous buffer when the
 shell exits normally. Compilation and shell command output remain available.
+Even in a full-screen terminal program, `C-j` (including `C-j b`), `M-x`,
+and `C-c` are handled by the editor. `C-c C-c` sends a single Ctrl-C byte
+to the PTY (normally an interrupt to the foreground program).
 
 Run `make` to build all configured default targets, or `make install` to
 install them under the configured prefix (`/usr/local` by default). The

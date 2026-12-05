@@ -3008,8 +3008,7 @@ int eb_save_buffer(EditBuffer *b)
     chmod(filename, st_mode);
 #endif
     if (stat(filename, &st) == 0) {
-        b->file_mtime = st.st_mtime;
-        b->file_size = st.st_size;
+        qe_set_buffer_file_stat(b, &st);
     }
     /* reset log */
     /* CG: should not do this! */
